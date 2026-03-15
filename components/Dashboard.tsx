@@ -119,15 +119,101 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
     reader.readAsText(file);
   };
 
+  const handleExportWeeklyExcel = () => {
+    const today = new Date();
+    const dayOfWeek = today.getDay(); // 0 is Sunday, 1 is Monday... 5 is Friday
+    const diffToMonday = today.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+    
+    // Create a new date object for Monday to avoid mutating 'today'
+    const monday = new Date(today.getFullYear(), today.getMonth(), diffToMonday);
+    monday.setHours(0, 0, 0, 0);
+    
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    sunday.setHours(23, 59, 59, 999);
+
+    const weeklyEntries = entries.filter(entry => {
+      const entryDate = new Date(entry.date);
+      return entryDate >= monday && entryDate <= sunday;
+    });
+
+    if (weeklyEntries.length === 0) {
+      alert('No hay registros para esta semana.');
+      return;
+    }
+
+    // Create CSV content
+    const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const headers = ['Empleado', 'Día', 'Fecha', 'Entrada', 'Salida', 'Horas Jornada', 'Horas Extras', 'Notas'];
+    const rows = weeklyEntries.map(entry => {
+      const emp = employees.find(e => e.id === entry.employeeId);
+      const entryDateObj = new Date(entry.date);
+      const diaNombre = diasSemana[entryDateObj.getDay()];
+      
+      return [
+        `"${emp?.name || 'Desconocido'}"`,
+        `"${diaNombre}"`,
+        `"${entry.date}"`,
+        `"${entry.clockIn}"`,
+        `"${entry.clockOut}"`,
+        `"${entry.totalWorkHours.toFixed(2)}"`,
+        `"${entry.overtimeHours.toFixed(2)}"`,
+        `"${(entry.notes || '').replace(/"/g, '""')}"`
+      ].join(';'); // Use semicolon for Excel compatibility in some regions, or comma. Let's use semicolon as it's common in Spain/Europe
+    });
+
+    const csvContent = [headers.join(';'), ...rows].join('\n');
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }); // \uFEFF for BOM (Excel UTF-8)
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `reporte_semanal_${monday.toISOString().split('T')[0]}_al_${sunday.toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const isFriday = new Date().getDay() === 5;
+
   return (
     <div className="space-y-6">
+      {isFriday && (
+        <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3 text-indigo-800">
+            <div className="bg-indigo-100 p-2 rounded-full text-indigo-600">
+              <i className="fas fa-bell text-xl"></i>
+            </div>
+            <div>
+              <h4 className="font-bold">¡Hoy es Viernes!</h4>
+              <p className="text-sm text-indigo-600">Recuerda generar el Excel con los días trabajados de esta semana.</p>
+            </div>
+          </div>
+          <button 
+            onClick={handleExportWeeklyExcel}
+            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
+          >
+            <i className="fas fa-file-excel"></i>
+            <span>Descargar Excel Semanal</span>
+          </button>
+        </div>
+      )}
+
       <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold text-slate-800">Panel de Control</h2>
           <p className="text-slate-500">Resumen general de actividad y horas extras</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold cursor-pointer">
+          <button 
+            onClick={handleExportWeeklyExcel}
+            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
+            title="Descargar Excel Semanal"
+          >
+            <i className="fas fa-file-excel"></i>
+            <span>Excel Semanal</span>
+          </button>
+          <label className="flex items-center gap-2 bg-slate-600 hover:bg-slate-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold cursor-pointer">
             <i className="fas fa-file-import"></i>
             <span>Importar JSON</span>
             <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
