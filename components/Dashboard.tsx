@@ -119,6 +119,96 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
     reader.readAsText(file);
   };
 
+  const [isSendingEmail, setIsSendingEmail] = useState(false);
+
+  const sendWeeklyEmail = async (showSuccessAlert = false) => {
+    const today = new Date();
+    const dayOfWeek = today.getDay();
+    const diffToMonday = today.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+    
+    const monday = new Date(today.getFullYear(), today.getMonth(), diffToMonday);
+    monday.setHours(0, 0, 0, 0);
+    
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    sunday.setHours(23, 59, 59, 999);
+
+    const weeklyEntries = entries.filter(entry => {
+      const entryDate = new Date(entry.date);
+      return entryDate >= monday && entryDate <= sunday;
+    });
+
+    if (weeklyEntries.length === 0) {
+      if (showSuccessAlert) alert('No hay registros para esta semana.');
+      return false;
+    }
+
+    const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+    const headers = ['Empleado', 'Día', 'Fecha', 'Entrada', 'Salida', 'Horas Jornada', 'Horas Extras', 'Notas'];
+    const rows = weeklyEntries.map(entry => {
+      const emp = employees.find(e => e.id === entry.employeeId);
+      const entryDateObj = new Date(entry.date);
+      const diaNombre = diasSemana[entryDateObj.getDay()];
+      
+      return [
+        `"${emp?.name || 'Desconocido'}"`,
+        `"${diaNombre}"`,
+        `"${entry.date}"`,
+        `"${entry.clockIn}"`,
+        `"${entry.clockOut}"`,
+        `"${entry.totalWorkHours.toFixed(2)}"`,
+        `"${entry.overtimeHours.toFixed(2)}"`,
+        `"${(entry.notes || '').replace(/"/g, '""')}"`
+      ].join(';');
+    });
+
+    const csvContent = [headers.join(';'), ...rows].join('\n');
+    const todayStr = today.toISOString().split('T')[0];
+    
+    setIsSendingEmail(true);
+    try {
+      const response = await fetch('/api/send-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          to: 'antonioyg@gmail.com',
+          subject: `Reporte Semanal WorkLog Pro - ${monday.toISOString().split('T')[0]} al ${sunday.toISOString().split('T')[0]}`,
+          text: 'Hola Antonio,\n\nAdjunto encontrarás el reporte semanal de horas trabajadas y horas extras de tus empleados.\n\nUn saludo,\nWorkLog Pro',
+          filename: `reporte_semanal_${todayStr}.csv`,
+          csvContent: csvContent
+        })
+      });
+
+      const result = await response.json();
+      if (result.success) {
+        localStorage.setItem('lastWeeklyEmailSentDate', todayStr);
+        if (showSuccessAlert) alert('¡El reporte ha sido enviado correctamente a antonioyg@gmail.com!');
+        return true;
+      } else {
+        if (showSuccessAlert) alert(`No se pudo enviar el email: ${result.error}\n\nPor favor, configura las variables de entorno SMTP_HOST, SMTP_USER y SMTP_PASS.`);
+        return false;
+      }
+    } catch (error) {
+      if (showSuccessAlert) alert('Error de conexión al intentar enviar el email.');
+      return false;
+    } finally {
+      setIsSendingEmail(false);
+    }
+  };
+
+  // Auto-send on Friday if not sent yet
+  React.useEffect(() => {
+    const today = new Date();
+    if (today.getDay() === 5) { // 5 is Friday
+      const todayStr = today.toISOString().split('T')[0];
+      const lastSent = localStorage.getItem('lastWeeklyEmailSentDate');
+      if (lastSent !== todayStr && entries.length > 0) {
+        // Attempt to send automatically in the background
+        sendWeeklyEmail(false);
+      }
+    }
+  }, [entries]);
+
   const handleExportWeeklyExcel = () => {
     const today = new Date();
     const dayOfWeek = today.getDay(); // 0 is Sunday, 1 is Monday... 5 is Friday
@@ -189,13 +279,23 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
               <p className="text-sm text-indigo-600">Recuerda generar el Excel con los días trabajados de esta semana.</p>
             </div>
           </div>
-          <button 
-            onClick={handleExportWeeklyExcel}
-            className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
-          >
-            <i className="fas fa-file-excel"></i>
-            <span>Descargar Excel Semanal</span>
-          </button>
+          <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
+            <button 
+              onClick={() => sendWeeklyEmail(true)}
+              disabled={isSendingEmail}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold disabled:opacity-50"
+            >
+              <i className={`fas ${isSendingEmail ? 'fa-spinner fa-spin' : 'fa-envelope'}`}></i>
+              <span>Enviar por Email</span>
+            </button>
+            <button 
+              onClick={handleExportWeeklyExcel}
+              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-200 px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
+            >
+              <i className="fas fa-file-excel"></i>
+              <span>Descargar Excel</span>
+            </button>
+          </div>
         </div>
       )}
 
