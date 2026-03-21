@@ -19,7 +19,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
   ];
 
   const years = useMemo(() => {
-    const startYear = 2023;
+    const startYear = 2026;
     const currentYear = new Date().getFullYear();
     const yearsArr = [];
     for (let y = currentYear; y >= startYear; y--) {
