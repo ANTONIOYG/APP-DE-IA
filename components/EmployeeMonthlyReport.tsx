@@ -19,7 +19,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
   ];
 
   const years = useMemo(() => {
-    const startYear = 2026;
+    const startYear = 2023;
     const currentYear = new Date().getFullYear();
     const yearsArr = [];
     for (let y = currentYear; y >= startYear; y--) {
@@ -29,7 +29,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
   }, []);
 
   const filteredData = useMemo(() => {
-    if (!selectedEmployeeId) return { monthlyEntries: [], totals: { work: 0, extra: 0, days: 0 } };
+    if (!selectedEmployeeId) return { monthlyEntries: [], totals: { work: 0, extra: 0, days: 0, weekdayExtra: 0, weekendWork: 0 } };
 
     const monthlyEntries = entries.filter(entry => {
       const entryDate = new Date(entry.date);
@@ -38,11 +38,19 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
              entryDate.getFullYear() === selectedYear;
     }).sort((a, b) => a.date.localeCompare(b.date));
 
-    const totals = monthlyEntries.reduce((acc, curr) => ({
-      work: acc.work + curr.totalWorkHours,
-      extra: acc.extra + curr.overtimeHours,
-      days: acc.days + 1
-    }), { work: 0, extra: 0, days: 0 });
+    const totals = monthlyEntries.reduce((acc, curr) => {
+      const date = new Date(curr.date);
+      const dayOfWeek = date.getDay(); // 0 (Sun) to 6 (Sat)
+      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+
+      return {
+        work: acc.work + curr.totalWorkHours,
+        extra: acc.extra + curr.overtimeHours,
+        days: acc.days + 1,
+        weekdayExtra: acc.weekdayExtra + (!isWeekend ? curr.overtimeHours : 0),
+        weekendWork: acc.weekendWork + (isWeekend ? curr.totalWorkHours : 0)
+      };
+    }, { work: 0, extra: 0, days: 0, weekdayExtra: 0, weekendWork: 0 });
 
     return { monthlyEntries, totals };
   }, [selectedEmployeeId, selectedMonth, selectedYear, entries]);
@@ -109,23 +117,33 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
       {selectedEmployeeId ? (
         <>
           {/* Monthly Stats Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
-              <p className="text-xs font-bold text-slate-400 uppercase mb-2">Total Jornada</p>
-              <h3 className="text-3xl font-bold text-indigo-600">{filteredData.totals.work.toFixed(1)} <span className="text-lg">h</span></h3>
-              <p className="text-xs text-slate-400 mt-1">en {filteredData.totals.days} días trabajados</p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
+              <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Total Jornada</p>
+              <h3 className="text-xl font-bold text-indigo-600">{filteredData.totals.work.toFixed(1)} <span className="text-xs">h</span></h3>
+              <p className="text-[10px] text-slate-400 mt-1">en {filteredData.totals.days} días</p>
             </div>
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
-              <p className="text-xs font-bold text-slate-400 uppercase mb-2">Total Extras</p>
-              <h3 className="text-3xl font-bold text-rose-500">{filteredData.totals.extra.toFixed(1)} <span className="text-lg">h</span></h3>
-              <p className="text-xs text-slate-400 mt-1">acumuladas este mes</p>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
+              <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Total Extras</p>
+              <h3 className="text-xl font-bold text-rose-500">{filteredData.totals.extra.toFixed(1)} <span className="text-xs">h</span></h3>
+              <p className="text-[10px] text-slate-400 mt-1">acumuladas</p>
             </div>
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 text-center">
-              <p className="text-xs font-bold text-slate-400 uppercase mb-2">Media Diaria</p>
-              <h3 className="text-3xl font-bold text-emerald-600">
-                {filteredData.totals.days > 0 ? (filteredData.totals.work / filteredData.totals.days).toFixed(1) : '0'} <span className="text-lg">h</span>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center bg-indigo-50/30 border-indigo-100/50">
+              <p className="text-[10px] font-bold text-indigo-500 uppercase mb-1">Extras L-V</p>
+              <h3 className="text-xl font-bold text-indigo-700">{filteredData.totals.weekdayExtra.toFixed(1)} <span className="text-xs">h</span></h3>
+              <p className="text-[10px] text-indigo-400 mt-1">Lunes a Viernes</p>
+            </div>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center bg-emerald-50/30 border-emerald-100/50">
+              <p className="text-[10px] font-bold text-emerald-500 uppercase mb-1">Horas S-D</p>
+              <h3 className="text-xl font-bold text-emerald-700">{filteredData.totals.weekendWork.toFixed(1)} <span className="text-xs">h</span></h3>
+              <p className="text-[10px] text-emerald-400 mt-1">Sábados y Domingos</p>
+            </div>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center sm:col-span-2 lg:col-span-1">
+              <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Media Diaria</p>
+              <h3 className="text-xl font-bold text-slate-700">
+                {filteredData.totals.days > 0 ? (filteredData.totals.work / filteredData.totals.days).toFixed(1) : '0'} <span className="text-xs">h</span>
               </h3>
-              <p className="text-xs text-slate-400 mt-1">promedio por jornada</p>
+              <p className="text-[10px] text-slate-400 mt-1">promedio</p>
             </div>
           </div>
 
@@ -154,29 +172,36 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                       </td>
                     </tr>
                   ) : (
-                    filteredData.monthlyEntries.map(entry => (
-                      <tr key={entry.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-6 py-4 font-medium text-slate-700">
-                          {new Date(entry.date).toLocaleDateString('es-ES', { day: 'numeric', weekday: 'short' })}
-                        </td>
-                        <td className="px-6 py-4">
-                          <span className="text-xs font-mono bg-slate-100 px-2 py-1 rounded">{entry.clockIn} - {entry.clockOut}</span>
-                        </td>
-                        <td className="px-6 py-4 font-bold text-slate-800">
-                          {entry.totalWorkHours.toFixed(1)} h
-                        </td>
-                        <td className="px-6 py-4">
-                          {entry.overtimeHours > 0 ? (
-                            <span className="text-rose-600 font-bold">+{entry.overtimeHours.toFixed(1)} h</span>
-                          ) : (
-                            <span className="text-slate-300">-</span>
-                          )}
-                        </td>
-                        <td className="px-6 py-4 text-xs text-slate-500 italic max-w-xs truncate">
-                          {entry.notes || '-'}
-                        </td>
-                      </tr>
-                    ))
+                    filteredData.monthlyEntries.map(entry => {
+                      const date = new Date(entry.date);
+                      const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+                      return (
+                        <tr key={entry.id} className={`hover:bg-slate-50 transition-colors ${isWeekend ? 'bg-amber-50/30' : ''}`}>
+                          <td className="px-6 py-4 font-medium text-slate-700">
+                            <div className="flex flex-col">
+                              <span>{date.toLocaleDateString('es-ES', { day: 'numeric', weekday: 'short' })}</span>
+                              {isWeekend && <span className="text-[10px] font-bold text-amber-600 uppercase">Fin de semana</span>}
+                            </div>
+                          </td>
+                          <td className="px-6 py-4">
+                            <span className="text-xs font-mono bg-slate-100 px-2 py-1 rounded">{entry.clockIn} - {entry.clockOut}</span>
+                          </td>
+                          <td className="px-6 py-4 font-bold text-slate-800">
+                            {entry.totalWorkHours.toFixed(1)} h
+                          </td>
+                          <td className="px-6 py-4">
+                            {entry.overtimeHours > 0 ? (
+                              <span className="text-rose-600 font-bold">+{entry.overtimeHours.toFixed(1)} h</span>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 text-xs text-slate-500 italic max-w-xs truncate">
+                            {entry.notes || '-'}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

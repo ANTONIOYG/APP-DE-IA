@@ -4,6 +4,37 @@ import { Employee, TimeEntry } from '../types';
 const EMPLOYEES_KEY = 'worklog_employees';
 const ENTRIES_KEY = 'worklog_entries';
 
+// Helper to sync local data to server
+const syncToServer = async () => {
+  try {
+    const employees = db.getEmployees();
+    const entries = db.getEntries();
+    await fetch('/api/data', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ employees, entries })
+    });
+  } catch (err) {
+    console.error('Error syncing to server:', err);
+  }
+};
+
+// Helper to pull data from server on load
+export const syncFromServer = async () => {
+  try {
+    const res = await fetch('/api/data');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.employees && data.entries) {
+        localStorage.setItem(EMPLOYEES_KEY, JSON.stringify(data.employees));
+        localStorage.setItem(ENTRIES_KEY, JSON.stringify(data.entries));
+      }
+    }
+  } catch (err) {
+    console.error('Error syncing from server:', err);
+  }
+};
+
 export const db = {
   getEmployees: (): Employee[] => {
     const data = localStorage.getItem(EMPLOYEES_KEY);
@@ -19,6 +50,7 @@ export const db = {
       employees.push(employee);
     }
     localStorage.setItem(EMPLOYEES_KEY, JSON.stringify(employees));
+    syncToServer();
   },
 
   deleteEmployee: (id: string) => {
@@ -26,6 +58,7 @@ export const db = {
     const entries = db.getEntries().filter(e => e.employeeId !== id);
     localStorage.setItem(EMPLOYEES_KEY, JSON.stringify(employees));
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(entries));
+    syncToServer();
   },
 
   getEntries: (): TimeEntry[] => {
@@ -42,11 +75,13 @@ export const db = {
       entries.push(entry);
     }
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(entries));
+    syncToServer();
   },
 
   deleteEntry: (id: string) => {
     const entries = db.getEntries().filter(e => e.id !== id);
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(entries));
+    syncToServer();
   },
 
   getEntriesByEmployee: (employeeId: string): TimeEntry[] => {
@@ -83,14 +118,15 @@ export const db = {
     sql += `  clock_out TIME,\n`;
     sql += `  total_work_hours DECIMAL(5,2),\n`;
     sql += `  overtime_hours DECIMAL(5,2),\n`;
+    sql += `  weekend_hours DECIMAL(5,2),\n`;
     sql += `  notes TEXT,\n`;
     sql += `  FOREIGN KEY (employee_id) REFERENCES employees(id) ON DELETE CASCADE\n`;
     sql += `) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;\n\n`;
 
     if (entries.length > 0) {
-      sql += `INSERT INTO time_entries (id, employee_id, entry_date, clock_in, clock_out, total_work_hours, overtime_hours, notes) VALUES\n`;
+      sql += `INSERT INTO time_entries (id, employee_id, entry_date, clock_in, clock_out, total_work_hours, overtime_hours, weekend_hours, notes) VALUES\n`;
       sql += entries.map(entry => 
-        `('${entry.id}', '${entry.employeeId}', '${entry.date}', '${entry.clockIn}:00', '${entry.clockOut}:00', ${entry.totalWorkHours}, ${entry.overtimeHours}, ${entry.notes ? `'${entry.notes.replace(/'/g, "''")}'` : 'NULL'})`
+        `('${entry.id}', '${entry.employeeId}', '${entry.date}', '${entry.clockIn}:00', '${entry.clockOut}:00', ${entry.totalWorkHours}, ${entry.overtimeHours}, ${entry.weekendHours || 0}, ${entry.notes ? `'${entry.notes.replace(/'/g, "''")}'` : 'NULL'})`
       ).join(',\n') + ';\n\n';
     }
 
@@ -109,6 +145,7 @@ export const db = {
     // Overwriting is safer for a "restore" functionality.
     localStorage.setItem(EMPLOYEES_KEY, JSON.stringify(jsonData.employees));
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(jsonData.entries));
+    syncToServer();
   },
 
   exportJSON: () => {
@@ -163,6 +200,7 @@ export const db = {
           clockOut: cout,
           totalWorkHours: workHours,
           overtimeHours: overtime,
+          weekendHours: 0,
           notes: i % 4 === 0 ? 'Reunión de equipo' : ''
         });
       });
@@ -170,5 +208,6 @@ export const db = {
 
     localStorage.setItem(EMPLOYEES_KEY, JSON.stringify(mockEmployees));
     localStorage.setItem(ENTRIES_KEY, JSON.stringify(mockEntries));
+    syncToServer();
   }
 };

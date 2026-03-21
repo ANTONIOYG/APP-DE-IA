@@ -15,6 +15,8 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
   const navigate = useNavigate();
   const [showForm, setShowForm] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<Partial<TimeEntry>>({
     date: new Date().toISOString().split('T')[0],
     clockIn: '08:00',
@@ -41,8 +43,9 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     if (!selectedEntry.employeeId || !selectedEntry.clockIn || !selectedEntry.clockOut || !selectedEntry.date) {
-      alert("Por favor rellena todos los campos obligatorios");
+      setFormError("Por favor rellena todos los campos obligatorios");
       return;
     }
 
@@ -68,6 +71,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
   const closeForm = () => {
     setShowForm(false);
     setIsEditing(false);
+    setFormError(null);
     setSelectedEntry({
       date: new Date().toISOString().split('T')[0],
       clockIn: '08:00',
@@ -83,10 +87,18 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
   };
 
   const handleDelete = (id: string) => {
-    if (confirm('¿Eliminar este registro de jornada de la base de datos?')) {
+    setDeletingId(id);
+  };
+
+  const confirmDelete = () => {
+    if (deletingId) {
       if (navigator.vibrate) navigator.vibrate([50, 30, 50]);
-      db.deleteEntry(id);
+      db.deleteEntry(deletingId);
       onUpdate();
+      setDeletingId(null);
+      if (showForm && isEditing && selectedEntry.id === deletingId) {
+        closeForm();
+      }
     }
   };
 
@@ -94,6 +106,32 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500">
+      {deletingId && (
+        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl p-8 max-w-sm w-full shadow-2xl animate-in zoom-in-95 duration-200 text-center">
+            <div className="w-20 h-20 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center text-3xl mx-auto mb-6">
+              <i className="fas fa-trash-alt"></i>
+            </div>
+            <h3 className="text-xl font-black text-slate-800 mb-2">¿Eliminar registro?</h3>
+            <p className="text-slate-500 text-sm mb-8">Esta acción no se puede deshacer y el registro desaparecerá de los informes.</p>
+            <div className="grid grid-cols-2 gap-3">
+              <button 
+                onClick={() => setDeletingId(null)}
+                className="py-4 bg-slate-100 text-slate-600 rounded-2xl font-bold hover:bg-slate-200 transition-colors"
+              >
+                CANCELAR
+              </button>
+              <button 
+                onClick={confirmDelete}
+                className="py-4 bg-rose-600 text-white rounded-2xl font-bold hover:bg-rose-700 shadow-lg shadow-rose-200 transition-all active:scale-95"
+              >
+                ELIMINAR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <header className="flex justify-between items-center">
         <div>
           <h2 className="text-2xl font-bold text-slate-800">Control de Jornadas</h2>
@@ -142,9 +180,41 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Notas / Comentarios</label>
               <input type="text" placeholder="Ej: Trabajo remoto" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={selectedEntry.notes || ''} onChange={e => setSelectedEntry({...selectedEntry, notes: e.target.value})} />
             </div>
+            
+            {selectedEntry.clockIn && selectedEntry.clockOut && (
+              <div className="lg:col-span-3 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100 flex items-center justify-around animate-in zoom-in duration-300">
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter">Horas Jornada</p>
+                  <p className="text-xl font-black text-indigo-700">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut).workHours.toFixed(1)}h</p>
+                </div>
+                <div className="h-8 w-px bg-indigo-100"></div>
+                <div className="text-center">
+                  <p className="text-[10px] font-bold text-rose-400 uppercase tracking-tighter">Horas Extras</p>
+                  <p className="text-xl font-black text-rose-600">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut).overtime.toFixed(1)}h</p>
+                </div>
+              </div>
+            )}
+
+            {formError && (
+              <div className="lg:col-span-3 bg-rose-50 text-rose-600 p-3 rounded-xl text-xs font-bold border border-rose-100 animate-in fade-in slide-in-from-top-2 duration-200">
+                <i className="fas fa-exclamation-circle mr-2"></i>
+                {formError}
+              </div>
+            )}
+
             <div className="lg:col-span-3 flex flex-col sm:flex-row justify-end gap-3 mt-4 pt-4 border-t border-slate-50">
-              <button type="button" onClick={closeForm} className="px-6 py-3 border border-slate-200 text-slate-600 rounded-xl font-bold hover:bg-slate-50 transition-colors order-2 sm:order-1">CANCELAR</button>
-              <button type="submit" className="px-8 py-3 bg-indigo-600 text-white rounded-xl font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95 order-1 sm:order-2">GUARDAR JORNADA</button>
+              <button type="button" onClick={closeForm} className="px-6 py-3 border border-slate-200 text-slate-600 rounded-xl font-bold hover:bg-slate-50 transition-colors order-3 sm:order-1">CANCELAR</button>
+              {isEditing && (
+                <button 
+                  type="button" 
+                  onClick={() => handleDelete(selectedEntry.id!)} 
+                  className="px-6 py-3 bg-rose-50 text-rose-600 rounded-xl font-bold hover:bg-rose-100 transition-colors order-2 sm:order-2 flex items-center justify-center gap-2"
+                >
+                  <i className="fas fa-trash-alt"></i>
+                  ELIMINAR
+                </button>
+              )}
+              <button type="submit" className="px-8 py-3 bg-indigo-600 text-white rounded-xl font-bold shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all active:scale-95 order-1 sm:order-3">GUARDAR JORNADA</button>
             </div>
           </form>
         </div>

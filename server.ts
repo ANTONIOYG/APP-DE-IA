@@ -1,10 +1,23 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import nodemailer from "nodemailer";
+import twilio from "twilio";
 import path from "path";
 import cors from "cors";
+import fs from "fs/promises";
+
+const DB_FILE = path.join(process.cwd(), 'database.json');
+
+async function initDB() {
+  try {
+    await fs.access(DB_FILE);
+  } catch {
+    await fs.writeFile(DB_FILE, JSON.stringify({ employees: [], entries: [] }));
+  }
+}
 
 async function startServer() {
+  await initDB();
   const app = express();
   const PORT = 3000;
 
@@ -12,6 +25,53 @@ async function startServer() {
   app.use(express.json({ limit: '10mb' }));
 
   // API routes FIRST
+  app.get("/api/data", async (req, res) => {
+    try {
+      const data = await fs.readFile(DB_FILE, 'utf-8');
+      res.json(JSON.parse(data));
+    } catch (error) {
+      res.status(500).json({ error: "Error reading database" });
+    }
+  });
+
+  app.post("/api/data", async (req, res) => {
+    try {
+      await fs.writeFile(DB_FILE, JSON.stringify(req.body, null, 2));
+      res.json({ success: true });
+    } catch (error) {
+      res.status(500).json({ error: "Error writing database" });
+    }
+  });
+
+  app.post("/api/send-whatsapp", async (req, res) => {
+    try {
+      const { message } = req.body;
+
+      const accountSid = process.env.TWILIO_ACCOUNT_SID;
+      const authToken = process.env.TWILIO_AUTH_TOKEN;
+      const fromNumber = process.env.TWILIO_WHATSAPP_NUMBER;
+      const toNumber = process.env.WHATSAPP_TO_NUMBER;
+
+      if (!accountSid || !authToken || !fromNumber || !toNumber) {
+        return res.status(500).json({ 
+          error: "Configuración de Twilio incompleta. Configura TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_NUMBER y WHATSAPP_TO_NUMBER en las variables de entorno." 
+        });
+      }
+
+      const client = twilio(accountSid, authToken);
+      await client.messages.create({
+        body: message,
+        from: fromNumber, // e.g., 'whatsapp:+14155238886'
+        to: `whatsapp:${toNumber}` // e.g., 'whatsapp:+34600000000'
+      });
+
+      res.json({ success: true });
+    } catch (error: any) {
+      console.error("Error sending WhatsApp:", error);
+      res.status(500).json({ error: error.message || "Error al enviar WhatsApp" });
+    }
+  });
+
   app.post("/api/send-email", async (req, res) => {
     try {
       const { to, subject, text, filename, csvContent } = req.body;

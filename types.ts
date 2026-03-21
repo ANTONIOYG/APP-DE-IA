@@ -15,6 +15,7 @@ export interface TimeEntry {
   clockOut: string; // HH:mm
   totalWorkHours: number;
   overtimeHours: number;
+  weekendHours: number;
   notes?: string;
 }
 

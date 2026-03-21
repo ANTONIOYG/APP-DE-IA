@@ -119,9 +119,22 @@ function App() {
   }, []);
 
   const refreshData = () => {
-    setEmployees(db.getEmployees());
-    setEntries(db.getEntries());
+    const emps = db.getEmployees();
+    const ents = db.getEntries();
+    setEmployees(emps);
+    setEntries(ents);
   };
+
+  useEffect(() => {
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === 'worklog_employees' || e.key === 'worklog_entries') {
+        refreshData();
+      }
+    };
+
+    window.addEventListener('storage', handleStorageChange);
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   return (
     <HashRouter>
@@ -129,7 +142,7 @@ function App() {
         <Sidebar />
         <main className="flex-1 md:ml-64 p-4 md:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full">
           <Routes>
-            <Route path="/" element={<Dashboard employees={employees} entries={entries} />} />
+            <Route path="/" element={<Dashboard employees={employees} entries={entries} onUpdate={refreshData} />} />
             <Route path="/employees" element={<EmployeeList employees={employees} onUpdate={refreshData} />} />
             <Route path="/logs" element={<TimeLog employees={employees} entries={entries} onUpdate={refreshData} />} />
             <Route path="/reports" element={<EmployeeMonthlyReport employees={employees} entries={entries} />} />

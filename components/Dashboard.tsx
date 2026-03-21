@@ -1,20 +1,17 @@
 
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { Employee, TimeEntry } from '../types';
-import { getWorkInsights } from '../geminiService';
 import { db } from '../DB/db';
 
 interface Props {
   employees: Employee[];
   entries: TimeEntry[];
+  onUpdate?: () => void;
 }
 
-const Dashboard: React.FC<Props> = ({ employees, entries }) => {
-  const [selectedEmployeeId, setSelectedEmployeeId] = useState<string>('');
-  const [insights, setInsights] = useState<string>('');
-  const [isLoadingInsights, setIsLoadingInsights] = useState(false);
-
+const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
   const stats = useMemo(() => {
     const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
     const totalOvertime = entries.reduce((acc, curr) => acc + curr.overtimeHours, 0);
@@ -61,18 +58,6 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
       return months.indexOf(monthB) - months.indexOf(monthA);
     }) as [string, Record<string, { work: number; extra: number }>][];
   }, [entries, employees]);
-
-  const handleFetchInsights = async () => {
-    if (!selectedEmployeeId) return;
-    setIsLoadingInsights(true);
-    const employee = employees.find(e => e.id === selectedEmployeeId);
-    const employeeEntries = entries.filter(e => e.employeeId === selectedEmployeeId);
-    if (employee) {
-      const text = await getWorkInsights(employee, employeeEntries);
-      setInsights(text || "Sin insights disponibles.");
-    }
-    setIsLoadingInsights(false);
-  };
 
   const handleExportSQL = () => {
     const sqlContent = db.generateMySQLDump();
@@ -121,31 +106,27 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
 
   const [isSendingEmail, setIsSendingEmail] = useState(false);
 
-  const sendWeeklyEmail = async (showSuccessAlert = false) => {
+  const sendMonthlyEmail = async (showSuccessAlert = false) => {
     const today = new Date();
-    const dayOfWeek = today.getDay();
-    const diffToMonday = today.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    firstDay.setHours(0, 0, 0, 0);
     
-    const monday = new Date(today.getFullYear(), today.getMonth(), diffToMonday);
-    monday.setHours(0, 0, 0, 0);
-    
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    sunday.setHours(23, 59, 59, 999);
+    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    lastDay.setHours(23, 59, 59, 999);
 
-    const weeklyEntries = entries.filter(entry => {
+    const monthlyEntries = entries.filter(entry => {
       const entryDate = new Date(entry.date);
-      return entryDate >= monday && entryDate <= sunday;
+      return entryDate >= firstDay && entryDate <= lastDay;
     });
 
-    if (weeklyEntries.length === 0) {
-      if (showSuccessAlert) alert('No hay registros para esta semana.');
+    if (monthlyEntries.length === 0) {
+      if (showSuccessAlert) alert('No hay registros para este mes.');
       return false;
     }
 
     const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     const headers = ['Empleado', 'Día', 'Fecha', 'Entrada', 'Salida', 'Horas Jornada', 'Horas Extras', 'Notas'];
-    const rows = weeklyEntries.map(entry => {
+    const rows = monthlyEntries.map(entry => {
       const emp = employees.find(e => e.id === entry.employeeId);
       const entryDateObj = new Date(entry.date);
       const diaNombre = diasSemana[entryDateObj.getDay()];
@@ -163,7 +144,8 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
     });
 
     const csvContent = [headers.join(';'), ...rows].join('\n');
-    const todayStr = today.toISOString().split('T')[0];
+    const monthName = today.toLocaleString('es-ES', { month: 'long' });
+    const year = today.getFullYear();
     
     setIsSendingEmail(true);
     try {
@@ -172,17 +154,17 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           to: 'antonioyg@gmail.com',
-          subject: `Reporte Semanal WorkLog Pro - ${monday.toISOString().split('T')[0]} al ${sunday.toISOString().split('T')[0]}`,
-          text: 'Hola Antonio,\n\nAdjunto encontrarás el reporte semanal de horas trabajadas y horas extras de tus empleados.\n\nUn saludo,\nWorkLog Pro',
-          filename: `reporte_semanal_${todayStr}.csv`,
+          subject: `Reporte Mensual WorkLog Pro - ${monthName} ${year}`,
+          text: `Hola Antonio,\n\nAdjunto encontrarás el reporte mensual (${monthName} ${year}) de horas trabajadas y horas extras de tus empleados.\n\nUn saludo,\nWorkLog Pro`,
+          filename: `reporte_mensual_${monthName}_${year}.csv`,
           csvContent: csvContent
         })
       });
 
       const result = await response.json();
       if (result.success) {
-        localStorage.setItem('lastWeeklyEmailSentDate', todayStr);
-        if (showSuccessAlert) alert('¡El reporte ha sido enviado correctamente a antonioyg@gmail.com!');
+        localStorage.setItem('lastMonthlyEmailSentMonth', `${year}-${today.getMonth()}`);
+        if (showSuccessAlert) alert('¡El reporte mensual ha sido enviado correctamente a antonioyg@gmail.com!');
         return true;
       } else {
         if (showSuccessAlert) alert(`No se pudo enviar el email: ${result.error}\n\nPor favor, configura las variables de entorno SMTP_HOST, SMTP_USER y SMTP_PASS.`);
@@ -196,46 +178,42 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
     }
   };
 
-  // Auto-send on Friday if not sent yet
+  // Auto-send on the last day of the month if not sent yet
   React.useEffect(() => {
     const today = new Date();
-    if (today.getDay() === 5) { // 5 is Friday
-      const todayStr = today.toISOString().split('T')[0];
-      const lastSent = localStorage.getItem('lastWeeklyEmailSentDate');
-      if (lastSent !== todayStr && entries.length > 0) {
-        // Attempt to send automatically in the background
-        sendWeeklyEmail(false);
+    const lastDayOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+    
+    if (today.getDate() === lastDayOfMonth) {
+      const monthKey = `${today.getFullYear()}-${today.getMonth()}`;
+      const lastSent = localStorage.getItem('lastMonthlyEmailSentMonth');
+      if (lastSent !== monthKey && entries.length > 0) {
+        sendMonthlyEmail(false);
       }
     }
   }, [entries]);
 
-  const handleExportWeeklyExcel = () => {
+  const handleExportMonthlyExcel = () => {
     const today = new Date();
-    const dayOfWeek = today.getDay(); // 0 is Sunday, 1 is Monday... 5 is Friday
-    const diffToMonday = today.getDate() - dayOfWeek + (dayOfWeek === 0 ? -6 : 1);
+    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    firstDay.setHours(0, 0, 0, 0);
     
-    // Create a new date object for Monday to avoid mutating 'today'
-    const monday = new Date(today.getFullYear(), today.getMonth(), diffToMonday);
-    monday.setHours(0, 0, 0, 0);
-    
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    sunday.setHours(23, 59, 59, 999);
+    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    lastDay.setHours(23, 59, 59, 999);
 
-    const weeklyEntries = entries.filter(entry => {
+    const monthlyEntries = entries.filter(entry => {
       const entryDate = new Date(entry.date);
-      return entryDate >= monday && entryDate <= sunday;
+      return entryDate >= firstDay && entryDate <= lastDay;
     });
 
-    if (weeklyEntries.length === 0) {
-      alert('No hay registros para esta semana.');
+    if (monthlyEntries.length === 0) {
+      alert('No hay registros para este mes.');
       return;
     }
 
     // Create CSV content
     const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     const headers = ['Empleado', 'Día', 'Fecha', 'Entrada', 'Salida', 'Horas Jornada', 'Horas Extras', 'Notas'];
-    const rows = weeklyEntries.map(entry => {
+    const rows = monthlyEntries.map(entry => {
       const emp = employees.find(e => e.id === entry.employeeId);
       const entryDateObj = new Date(entry.date);
       const diaNombre = diasSemana[entryDateObj.getDay()];
@@ -249,39 +227,44 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
         `"${entry.totalWorkHours.toFixed(2)}"`,
         `"${entry.overtimeHours.toFixed(2)}"`,
         `"${(entry.notes || '').replace(/"/g, '""')}"`
-      ].join(';'); // Use semicolon for Excel compatibility in some regions, or comma. Let's use semicolon as it's common in Spain/Europe
+      ].join(';');
     });
 
     const csvContent = [headers.join(';'), ...rows].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }); // \uFEFF for BOM (Excel UTF-8)
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `reporte_semanal_${monday.toISOString().split('T')[0]}_al_${sunday.toISOString().split('T')[0]}.csv`;
+    const monthName = today.toLocaleString('es-ES', { month: 'long' });
+    link.download = `reporte_mensual_${monthName}_${today.getFullYear()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   };
 
-  const isFriday = new Date().getDay() === 5;
+  const isLastDayOfMonth = () => {
+    const today = new Date();
+    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
+    return today.getDate() === lastDay;
+  };
 
   return (
     <div className="space-y-6">
-      {isFriday && (
+      {isLastDayOfMonth() && (
         <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-3 text-indigo-800">
             <div className="bg-indigo-100 p-2 rounded-full text-indigo-600">
               <i className="fas fa-bell text-xl"></i>
             </div>
             <div>
-              <h4 className="font-bold">¡Hoy es Viernes!</h4>
-              <p className="text-sm text-indigo-600">Recuerda generar el Excel con los días trabajados de esta semana.</p>
+              <h4 className="font-bold">¡Fin de Mes!</h4>
+              <p className="text-sm text-indigo-600">Recuerda generar el Excel con los días trabajados de este mes.</p>
             </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
             <button 
-              onClick={() => sendWeeklyEmail(true)}
+              onClick={() => sendMonthlyEmail(true)}
               disabled={isSendingEmail}
               className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold disabled:opacity-50"
             >
@@ -289,7 +272,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
               <span>Enviar por Email</span>
             </button>
             <button 
-              onClick={handleExportWeeklyExcel}
+              onClick={handleExportMonthlyExcel}
               className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-200 px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
             >
               <i className="fas fa-file-excel"></i>
@@ -305,13 +288,20 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
           <p className="text-slate-500">Resumen general de actividad y horas extras</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
+          <Link 
+            to="/logs?action=new"
+            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2.5 rounded-xl shadow-lg shadow-indigo-200 transition-all active:scale-95 text-sm font-bold"
+          >
+            <i className="fas fa-stopwatch"></i>
+            <span>NUEVA JORNADA</span>
+          </Link>
           <button 
-            onClick={handleExportWeeklyExcel}
+            onClick={handleExportMonthlyExcel}
             className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
-            title="Descargar Excel Semanal"
+            title="Descargar Excel Mensual"
           >
             <i className="fas fa-file-excel"></i>
-            <span>Excel Semanal</span>
+            <span>Excel Mensual</span>
           </button>
           <label className="flex items-center gap-2 bg-slate-600 hover:bg-slate-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold cursor-pointer">
             <i className="fas fa-file-import"></i>
@@ -373,71 +363,110 @@ const Dashboard: React.FC<Props> = ({ employees, entries }) => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-          <h4 className="font-bold text-slate-800 mb-6 flex items-center gap-2">
-            <i className="fas fa-chart-bar text-indigo-500"></i>
-            Actividad Reciente (Últimos 7 días con registros)
-          </h4>
-          <div className="h-72">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stats.chartData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
-                <YAxis axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
-                <Tooltip 
-                  cursor={{fill: '#f8fafc'}} 
-                  contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
-                />
-                <Bar dataKey="work" name="Horas Jornada" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={32} />
-                <Bar dataKey="extra" name="Horas Extras" fill="#f43f5e" radius={[4, 4, 0, 0]} barSize={32} />
-              </BarChart>
-            </ResponsiveContainer>
+        <div className="lg:col-span-2 space-y-6">
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+            <h4 className="font-bold text-slate-800 mb-6 flex items-center gap-2">
+              <i className="fas fa-chart-bar text-indigo-500"></i>
+              Actividad Reciente (Últimos 7 días con registros)
+            </h4>
+            <div className="h-72">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={stats.chartData}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
+                  <YAxis axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
+                  <Tooltip 
+                    cursor={{fill: '#f8fafc'}} 
+                    contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
+                  />
+                  <Bar dataKey="work" name="Horas Jornada" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={32} />
+                  <Bar dataKey="extra" name="Horas Extras" fill="#f43f5e" radius={[4, 4, 0, 0]} barSize={32} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col">
-          <h4 className="font-bold text-slate-800 mb-4 flex items-center gap-2">
-            <i className="fas fa-brain text-purple-500"></i>
-            IA Insights de Salud Laboral
-          </h4>
-          <div className="flex-1 overflow-y-auto space-y-4">
-            <div className="space-y-3">
-              <label className="text-sm font-medium text-slate-600">Seleccionar Empleado</label>
-              <select 
-                value={selectedEmployeeId}
-                onChange={(e) => setSelectedEmployeeId(e.target.value)}
-                className="w-full p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-sm"
-              >
-                <option value="">Seleccione...</option>
-                {employees.map(emp => (
-                  <option key={emp.id} value={emp.id}>{emp.name}</option>
-                ))}
-              </select>
-              <button 
-                onClick={handleFetchInsights}
-                disabled={!selectedEmployeeId || isLoadingInsights}
-                className="w-full py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isLoadingInsights ? (
-                  <>
-                    <i className="fas fa-spinner fa-spin"></i> Analizando...
-                  </>
-                ) : (
-                  <>Generar Consejos</>
-                )}
-              </button>
+        <div className="lg:col-span-1 space-y-6">
+          {/* Fichaje Rápido */}
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 h-fit">
+            <div className="flex items-center gap-3 mb-6">
+              <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-xl flex items-center justify-center">
+                <i className="fas fa-bolt"></i>
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-800">Fichaje Rápido</h3>
+                <p className="text-xs text-slate-500">Registra una jornada al instante</p>
+              </div>
             </div>
             
-            <div className="p-4 bg-purple-50 rounded-xl border border-purple-100 min-h-[150px]">
-              {insights ? (
-                <p className="text-xs text-purple-900 leading-relaxed whitespace-pre-line">{insights}</p>
-              ) : (
-                <div className="h-full flex flex-col items-center justify-center text-center">
-                  <i className="fas fa-lightbulb text-purple-300 text-3xl mb-2"></i>
-                  <p className="text-xs text-purple-400">Selecciona un empleado para ver recomendaciones personalizadas sobre su jornada.</p>
+            <form onSubmit={(e) => {
+              e.preventDefault();
+              const formData = new FormData(e.currentTarget);
+              const employeeId = formData.get('employeeId') as string;
+              const date = formData.get('date') as string;
+              const clockIn = formData.get('clockIn') as string;
+              const clockOut = formData.get('clockOut') as string;
+
+              if (!employeeId || !date || !clockIn || !clockOut) {
+                alert("Por favor rellena todos los campos");
+                return;
+              }
+
+              const [h1, m1] = clockIn.split(':').map(Number);
+              const [h2, m2] = clockOut.split(':').map(Number);
+              const totalMinutes = (h2 * 60 + m2) - (h1 * 60 + m1);
+              const hoursPresence = totalMinutes / 60;
+              const workHours = Math.max(0, hoursPresence - 1);
+              const overtime = Math.max(0, workHours - 8);
+
+              const entry: TimeEntry = {
+                id: Date.now().toString(),
+                employeeId,
+                date,
+                clockIn,
+                clockOut,
+                totalWorkHours: workHours,
+                overtimeHours: overtime,
+                notes: ''
+              };
+
+              db.saveEntry(entry);
+              alert("¡Jornada registrada correctamente!");
+              if (onUpdate) {
+                onUpdate();
+              } else {
+                window.location.reload();
+              }
+              e.currentTarget.reset();
+            }} className="space-y-4">
+              <div>
+                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Empleado</label>
+                <select name="employeeId" className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all">
+                  <option value="">Seleccionar...</option>
+                  {employees.map(emp => (
+                    <option key={emp.id} value={emp.id}>{emp.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Fecha</label>
+                <input type="date" name="date" defaultValue={new Date().toISOString().split('T')[0]} className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Entrada</label>
+                  <input type="time" name="clockIn" defaultValue="08:00" className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
                 </div>
-              )}
-            </div>
+                <div>
+                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Salida</label>
+                  <input type="time" name="clockOut" defaultValue="17:00" className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
+                </div>
+              </div>
+              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg shadow-indigo-100 transition-all active:scale-95 text-sm">
+                REGISTRAR AHORA
+              </button>
+            </form>
           </div>
         </div>
       </div>
