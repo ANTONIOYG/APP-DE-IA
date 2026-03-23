@@ -74,7 +74,7 @@ async function startServer() {
 
   app.post("/api/send-email", async (req, res) => {
     try {
-      const { to, subject, text, filename, csvContent } = req.body;
+      const { to, subject, text, filename, content, contentType, encoding } = req.body;
 
       // Check for SMTP config
       const smtpHost = process.env.SMTP_HOST;
@@ -106,8 +106,8 @@ async function startServer() {
         attachments: [
           {
             filename,
-            content: '\uFEFF' + csvContent, // Add BOM for Excel UTF-8
-            contentType: 'text/csv;charset=utf-8;'
+            content: encoding === 'base64' ? Buffer.from(content, 'base64') : (contentType === 'text/csv' ? '\uFEFF' + content : content),
+            contentType: contentType || 'text/plain',
           }
         ]
       });

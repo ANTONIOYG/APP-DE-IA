@@ -2,6 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import * as XLSX from 'xlsx';
 import { Employee, TimeEntry } from '../types';
 import { db } from '../DB/db';
 
@@ -125,25 +126,30 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     }
 
     const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const headers = ['Empleado', 'Día', 'Fecha', 'Entrada', 'Salida', 'Horas Jornada', 'Horas Extras', 'Notas'];
-    const rows = monthlyEntries.map(entry => {
+    const data = monthlyEntries.map(entry => {
       const emp = employees.find(e => e.id === entry.employeeId);
       const entryDateObj = new Date(entry.date);
       const diaNombre = diasSemana[entryDateObj.getDay()];
       
-      return [
-        `"${emp?.name || 'Desconocido'}"`,
-        `"${diaNombre}"`,
-        `"${entry.date}"`,
-        `"${entry.clockIn}"`,
-        `"${entry.clockOut}"`,
-        `"${entry.totalWorkHours.toFixed(2)}"`,
-        `"${entry.overtimeHours.toFixed(2)}"`,
-        `"${(entry.notes || '').replace(/"/g, '""')}"`
-      ].join(';');
+      return {
+        'Empleado': emp?.name || 'Desconocido',
+        'Día': diaNombre,
+        'Fecha': entry.date,
+        'Entrada': entry.clockIn,
+        'Salida': entry.clockOut,
+        'Horas Jornada': entry.totalWorkHours,
+        'Horas Extras': entry.overtimeHours,
+        'Notas': entry.notes || ''
+      };
     });
 
-    const csvContent = [headers.join(';'), ...rows].join('\n');
+    const worksheet = XLSX.utils.json_to_sheet(data);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Reporte Mensual");
+    
+    // Generate base64 string
+    const excelBase64 = XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' });
+    
     const monthName = today.toLocaleString('es-ES', { month: 'long' });
     const year = today.getFullYear();
     
@@ -156,8 +162,10 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
           to: 'antonioyg@gmail.com',
           subject: `Reporte Mensual WorkLog Pro - ${monthName} ${year}`,
           text: `Hola Antonio,\n\nAdjunto encontrarás el reporte mensual (${monthName} ${year}) de horas trabajadas y horas extras de tus empleados.\n\nUn saludo,\nWorkLog Pro`,
-          filename: `reporte_mensual_${monthName}_${year}.csv`,
-          csvContent: csvContent
+          filename: `reporte_mensual_${monthName}_${year}.xlsx`,
+          content: excelBase64,
+          contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          encoding: 'base64'
         })
       });
 
@@ -210,37 +218,31 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       return;
     }
 
-    // Create CSV content
+    // Create Excel content using xlsx
     const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
-    const headers = ['Empleado', 'Día', 'Fecha', 'Entrada', 'Salida', 'Horas Jornada', 'Horas Extras', 'Notas'];
-    const rows = monthlyEntries.map(entry => {
+    const data = monthlyEntries.map(entry => {
       const emp = employees.find(e => e.id === entry.employeeId);
       const entryDateObj = new Date(entry.date);
       const diaNombre = diasSemana[entryDateObj.getDay()];
       
-      return [
-        `"${emp?.name || 'Desconocido'}"`,
-        `"${diaNombre}"`,
-        `"${entry.date}"`,
-        `"${entry.clockIn}"`,
-        `"${entry.clockOut}"`,
-        `"${entry.totalWorkHours.toFixed(2)}"`,
-        `"${entry.overtimeHours.toFixed(2)}"`,
-        `"${(entry.notes || '').replace(/"/g, '""')}"`
-      ].join(';');
+      return {
+        'Empleado': emp?.name || 'Desconocido',
+        'Día': diaNombre,
+        'Fecha': entry.date,
+        'Entrada': entry.clockIn,
+        'Salida': entry.clockOut,
+        'Horas Jornada': entry.totalWorkHours,
+        'Horas Extras': entry.overtimeHours,
+        'Notas': entry.notes || ''
+      };
     });
 
-    const csvContent = [headers.join(';'), ...rows].join('\n');
-    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
+    const worksheet = XLSX.utils.json_to_sheet(data);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, "Reporte Mensual");
+    
     const monthName = today.toLocaleString('es-ES', { month: 'long' });
-    link.download = `reporte_mensual_${monthName}_${today.getFullYear()}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    XLSX.writeFile(workbook, `reporte_mensual_${monthName}_${today.getFullYear()}.xlsx`);
   };
 
   const isLastDayOfMonth = () => {
