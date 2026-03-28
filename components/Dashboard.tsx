@@ -15,11 +15,16 @@ interface Props {
 const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
   const stats = useMemo(() => {
     const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
+    let totalOvertimeEuro = 0;
     const totalOvertime = entries.reduce((acc, curr) => {
       const [y, m, d] = curr.date.split('-').map(Number);
       const date = new Date(y, m - 1, d);
       const isWeekend = date.getDay() === 0 || date.getDay() === 6;
-      return acc + (isWeekend ? curr.totalWorkHours : curr.overtimeHours);
+      const effectiveOvertime = isWeekend ? curr.totalWorkHours : curr.overtimeHours;
+      
+      totalOvertimeEuro += effectiveOvertime * (isWeekend ? 17 : 15);
+      
+      return acc + effectiveOvertime;
     }, 0);
     const avgOvertime = entries.length > 0 ? totalOvertime / entries.length : 0;
     
@@ -39,11 +44,11 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       };
     });
 
-    return { totalHours, totalOvertime, avgOvertime, chartData };
+    return { totalHours, totalOvertime, totalOvertimeEuro, avgOvertime, chartData };
   }, [entries]);
 
   const monthlyStats = useMemo(() => {
-    const grouped: Record<string, Record<string, { work: number; extra: number }>> = {};
+    const grouped: Record<string, Record<string, { work: number; extra: number; extraEuro: number }>> = {};
     
     entries.forEach(entry => {
       const [yearStr, monthStr, dayStr] = entry.date.split('-');
@@ -57,13 +62,14 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       const empName = emp?.name || 'Desconocido';
       
       if (!grouped[monthKey]) grouped[monthKey] = {};
-      if (!grouped[monthKey][empName]) grouped[monthKey][empName] = { work: 0, extra: 0 };
+      if (!grouped[monthKey][empName]) grouped[monthKey][empName] = { work: 0, extra: 0, extraEuro: 0 };
       
       const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
       
       grouped[monthKey][empName].work += entry.totalWorkHours;
       grouped[monthKey][empName].extra += effectiveOvertime;
+      grouped[monthKey][empName].extraEuro += effectiveOvertime * (isWeekend ? 17 : 15);
     });
     
     // Sort months descending
@@ -73,7 +79,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       if (yearA !== yearB) return parseInt(yearB) - parseInt(yearA);
       const months = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
       return months.indexOf(monthB) - months.indexOf(monthA);
-    }) as [string, Record<string, { work: number; extra: number }>][];
+    }) as [string, Record<string, { work: number; extra: number; extraEuro: number }>][];
   }, [entries, employees]);
 
   const handleExportSQL = () => {
@@ -149,6 +155,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       const diaNombre = diasSemana[entryDateObj.getDay()];
       const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
+      const euro = effectiveOvertime * (isWeekend ? 17 : 15);
       
       return {
         'Empleado': emp?.name || 'Desconocido',
@@ -158,6 +165,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
         'Salida': entry.clockOut,
         'Horas Jornada': entry.totalWorkHours,
         'Horas Extras': effectiveOvertime,
+        'Importe Extras (€)': euro,
         'Notas': entry.notes || ''
       };
     });
@@ -246,6 +254,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       const diaNombre = diasSemana[entryDateObj.getDay()];
       const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
+      const euro = effectiveOvertime * (isWeekend ? 17 : 15);
       
       return {
         'Empleado': emp?.name || 'Desconocido',
@@ -255,6 +264,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
         'Salida': entry.clockOut,
         'Horas Jornada': entry.totalWorkHours,
         'Horas Extras': effectiveOvertime,
+        'Importe Extras (€)': euro,
         'Notas': entry.notes || ''
       };
     });
@@ -366,7 +376,10 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 border-b-4 border-b-rose-500">
           <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">Horas Extras</p>
           <div className="flex items-end justify-between">
-            <h3 className="text-3xl font-bold text-slate-800">{stats.totalOvertime.toFixed(1)}</h3>
+            <div>
+              <h3 className="text-3xl font-bold text-slate-800">{stats.totalOvertime.toFixed(1)}</h3>
+              <p className="text-xs font-bold text-rose-500 mt-1">{stats.totalOvertimeEuro.toFixed(2)} €</p>
+            </div>
             <div className="bg-rose-100 text-rose-700 p-2 rounded-lg"><i className="fas fa-fire"></i></div>
           </div>
         </div>
@@ -515,6 +528,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Empleado</th>
                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">H. Ordinarias</th>
                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">H. Extras</th>
+                <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Importe Extras</th>
                 <th className="px-6 py-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">Total Mes</th>
               </tr>
             </thead>
@@ -537,6 +551,11 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
                       <td className="px-6 py-4">
                         <span className={`text-sm font-bold ${(data.extra as number) > 0 ? 'text-rose-500' : 'text-slate-400'}`}>
                           {(data.extra as number) > 0 ? `+${(data.extra as number).toFixed(1)}h` : '0.0h'}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className={`text-sm font-bold ${(data.extraEuro as number) > 0 ? 'text-slate-700' : 'text-slate-400'}`}>
+                          {(data.extraEuro as number).toFixed(2)}€
                         </span>
                       </td>
                       <td className="px-6 py-4">

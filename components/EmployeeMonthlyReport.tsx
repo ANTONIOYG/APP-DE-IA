@@ -29,7 +29,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
   }, []);
 
   const filteredData = useMemo(() => {
-    if (!selectedEmployeeId) return { monthlyEntries: [], totals: { work: 0, extra: 0, days: 0, weekdayExtra: 0, weekendWork: 0 } };
+    if (!selectedEmployeeId) return { monthlyEntries: [], totals: { work: 0, extra: 0, days: 0, weekdayExtra: 0, weekendWork: 0, weekdayExtraEuro: 0, weekendExtraEuro: 0, totalExtraEuro: 0 } };
 
     const monthlyEntries = entries.filter(entry => {
       const entryDate = new Date(entry.date);
@@ -46,15 +46,24 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
       
       // Recalculate overtime for weekends to ensure consistency with new rules
       const effectiveOvertime = isWeekend ? curr.totalWorkHours : curr.overtimeHours;
+      
+      const weekdayExtra = !isWeekend ? curr.overtimeHours : 0;
+      const weekendWork = isWeekend ? curr.totalWorkHours : 0;
+      
+      const weekdayEuro = weekdayExtra * 15;
+      const weekendEuro = weekendWork * 17;
 
       return {
         work: acc.work + curr.totalWorkHours,
         extra: acc.extra + effectiveOvertime,
         days: acc.days + 1,
-        weekdayExtra: acc.weekdayExtra + (!isWeekend ? curr.overtimeHours : 0),
-        weekendWork: acc.weekendWork + (isWeekend ? curr.totalWorkHours : 0)
+        weekdayExtra: acc.weekdayExtra + weekdayExtra,
+        weekendWork: acc.weekendWork + weekendWork,
+        weekdayExtraEuro: acc.weekdayExtraEuro + weekdayEuro,
+        weekendExtraEuro: acc.weekendExtraEuro + weekendEuro,
+        totalExtraEuro: acc.totalExtraEuro + weekdayEuro + weekendEuro
       };
-    }, { work: 0, extra: 0, days: 0, weekdayExtra: 0, weekendWork: 0 });
+    }, { work: 0, extra: 0, days: 0, weekdayExtra: 0, weekendWork: 0, weekdayExtraEuro: 0, weekendExtraEuro: 0, totalExtraEuro: 0 });
 
     return { monthlyEntries, totals };
   }, [selectedEmployeeId, selectedMonth, selectedYear, entries]);
@@ -121,7 +130,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
       {selectedEmployeeId ? (
         <>
           {/* Monthly Stats Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4">
             <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
               <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Total Jornada</p>
               <h3 className="text-xl font-bold text-indigo-600">{filteredData.totals.work.toFixed(1)} <span className="text-xs">h</span></h3>
@@ -130,19 +139,24 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
             <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
               <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Total Extras</p>
               <h3 className="text-xl font-bold text-rose-500">{filteredData.totals.extra.toFixed(1)} <span className="text-xs">h</span></h3>
-              <p className="text-[10px] text-slate-400 mt-1">acumuladas</p>
+              <p className="text-[10px] text-rose-400 font-bold mt-1">{filteredData.totals.totalExtraEuro.toFixed(2)} €</p>
             </div>
             <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center bg-indigo-50/30 border-indigo-100/50">
               <p className="text-[10px] font-bold text-indigo-500 uppercase mb-1">Extras L-V</p>
               <h3 className="text-xl font-bold text-indigo-700">{filteredData.totals.weekdayExtra.toFixed(1)} <span className="text-xs">h</span></h3>
-              <p className="text-[10px] text-indigo-400 mt-1">Lunes a Viernes</p>
+              <p className="text-[10px] text-indigo-400 font-bold mt-1">{filteredData.totals.weekdayExtraEuro.toFixed(2)} €</p>
             </div>
             <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center bg-emerald-50/30 border-emerald-100/50">
               <p className="text-[10px] font-bold text-emerald-500 uppercase mb-1">Horas S-D</p>
               <h3 className="text-xl font-bold text-emerald-700">{filteredData.totals.weekendWork.toFixed(1)} <span className="text-xs">h</span></h3>
-              <p className="text-[10px] text-emerald-400 mt-1">Sábados y Domingos</p>
+              <p className="text-[10px] text-emerald-400 font-bold mt-1">{filteredData.totals.weekendExtraEuro.toFixed(2)} €</p>
             </div>
-            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center sm:col-span-2 lg:col-span-1">
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
+              <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Pago Total Extras</p>
+              <h3 className="text-xl font-black text-slate-800">{filteredData.totals.totalExtraEuro.toFixed(2)} <span className="text-xs">€</span></h3>
+              <p className="text-[10px] text-slate-400 mt-1">L-V (15€) + S-D (17€)</p>
+            </div>
+            <div className="bg-white p-4 rounded-2xl shadow-sm border border-slate-100 text-center">
               <p className="text-[10px] font-bold text-slate-400 uppercase mb-1">Media Diaria</p>
               <h3 className="text-xl font-bold text-slate-700">
                 {filteredData.totals.days > 0 ? (filteredData.totals.work / filteredData.totals.days).toFixed(1) : '0'} <span className="text-xs">h</span>
@@ -165,6 +179,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Entrada / Salida</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">H. Jornada</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">H. Extras</th>
+                    <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Importe</th>
                     <th className="px-6 py-4 text-xs font-bold text-slate-400 uppercase tracking-wider">Notas</th>
                   </tr>
                 </thead>
@@ -198,6 +213,13 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                           <td className="px-6 py-4">
                             {effectiveOvertime > 0 ? (
                               <span className="text-rose-600 font-bold">+{effectiveOvertime.toFixed(1)} h</span>
+                            ) : (
+                              <span className="text-slate-300">-</span>
+                            )}
+                          </td>
+                          <td className="px-6 py-4 font-bold text-slate-700">
+                            {effectiveOvertime > 0 ? (
+                              <span>{(effectiveOvertime * (isWeekend ? 17 : 15)).toFixed(2)} €</span>
                             ) : (
                               <span className="text-slate-300">-</span>
                             )}
