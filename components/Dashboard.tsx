@@ -15,16 +15,27 @@ interface Props {
 const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
   const stats = useMemo(() => {
     const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
-    const totalOvertime = entries.reduce((acc, curr) => acc + curr.overtimeHours, 0);
+    const totalOvertime = entries.reduce((acc, curr) => {
+      const [y, m, d] = curr.date.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+      return acc + (isWeekend ? curr.totalWorkHours : curr.overtimeHours);
+    }, 0);
     const avgOvertime = entries.length > 0 ? totalOvertime / entries.length : 0;
     
     const last7Days = Array.from(new Set(entries.map(e => e.date))).sort().slice(-7);
     const chartData = last7Days.map((date: string) => {
       const dayEntries = entries.filter(e => e.date === date);
+      const [y, m, d] = date.split('-').map(Number);
+      const dateObj = new Date(y, m - 1, d);
+      const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
+      
       return {
         name: date.split('-').slice(1).join('/'),
         work: dayEntries.reduce((acc, curr) => acc + curr.totalWorkHours, 0),
-        extra: dayEntries.reduce((acc, curr) => acc + curr.overtimeHours, 0),
+        extra: dayEntries.reduce((acc, curr) => {
+          return acc + (isWeekend ? curr.totalWorkHours : curr.overtimeHours);
+        }, 0),
       };
     });
 
@@ -35,9 +46,11 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     const grouped: Record<string, Record<string, { work: number; extra: number }>> = {};
     
     entries.forEach(entry => {
-      const [year, month] = entry.date.split('-');
-      const date = new Date(parseInt(year), parseInt(month) - 1);
-      const monthName = date.toLocaleString('es-ES', { month: 'long' }).toUpperCase();
+      const [yearStr, monthStr, dayStr] = entry.date.split('-');
+      const year = parseInt(yearStr);
+      const month = parseInt(monthStr);
+      const dateObj = new Date(year, month - 1, parseInt(dayStr));
+      const monthName = dateObj.toLocaleString('es-ES', { month: 'long' }).toUpperCase();
       const monthKey = `${monthName} ${year}`;
       
       const emp = employees.find(e => e.id === entry.employeeId);
@@ -46,8 +59,11 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       if (!grouped[monthKey]) grouped[monthKey] = {};
       if (!grouped[monthKey][empName]) grouped[monthKey][empName] = { work: 0, extra: 0 };
       
+      const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
+      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
+      
       grouped[monthKey][empName].work += entry.totalWorkHours;
-      grouped[monthKey][empName].extra += entry.overtimeHours;
+      grouped[monthKey][empName].extra += effectiveOvertime;
     });
     
     // Sort months descending
@@ -128,8 +144,11 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     const data = monthlyEntries.map(entry => {
       const emp = employees.find(e => e.id === entry.employeeId);
-      const entryDateObj = new Date(entry.date);
+      const [y, m, d] = entry.date.split('-').map(Number);
+      const entryDateObj = new Date(y, m - 1, d);
       const diaNombre = diasSemana[entryDateObj.getDay()];
+      const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
+      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
       
       return {
         'Empleado': emp?.name || 'Desconocido',
@@ -138,7 +157,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
         'Entrada': entry.clockIn,
         'Salida': entry.clockOut,
         'Horas Jornada': entry.totalWorkHours,
-        'Horas Extras': entry.overtimeHours,
+        'Horas Extras': effectiveOvertime,
         'Notas': entry.notes || ''
       };
     });
@@ -222,8 +241,11 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     const diasSemana = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     const data = monthlyEntries.map(entry => {
       const emp = employees.find(e => e.id === entry.employeeId);
-      const entryDateObj = new Date(entry.date);
+      const [y, m, d] = entry.date.split('-').map(Number);
+      const entryDateObj = new Date(y, m - 1, d);
       const diaNombre = diasSemana[entryDateObj.getDay()];
+      const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
+      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
       
       return {
         'Empleado': emp?.name || 'Desconocido',
@@ -232,7 +254,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
         'Entrada': entry.clockIn,
         'Salida': entry.clockOut,
         'Horas Jornada': entry.totalWorkHours,
-        'Horas Extras': entry.overtimeHours,
+        'Horas Extras': effectiveOvertime,
         'Notas': entry.notes || ''
       };
     });
@@ -420,7 +442,13 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
               const totalMinutes = (h2 * 60 + m2) - (h1 * 60 + m1);
               const hoursPresence = totalMinutes / 60;
               const workHours = Math.max(0, hoursPresence - 1);
-              const overtime = Math.max(0, workHours - 8);
+              
+              const [y, m, d] = date.split('-').map(Number);
+              const day = new Date(y, m - 1, d).getDay();
+              const isWeekend = day === 0 || day === 6;
+              
+              const overtime = isWeekend ? workHours : Math.max(0, workHours - 8);
+              const weekendHours = isWeekend ? workHours : 0;
 
               const entry: TimeEntry = {
                 id: Date.now().toString(),
@@ -430,6 +458,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
                 clockOut,
                 totalWorkHours: workHours,
                 overtimeHours: overtime,
+                weekendHours: weekendHours,
                 notes: ''
               };
 

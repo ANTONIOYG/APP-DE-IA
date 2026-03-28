@@ -39,13 +39,17 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
     }).sort((a, b) => a.date.localeCompare(b.date));
 
     const totals = monthlyEntries.reduce((acc, curr) => {
-      const date = new Date(curr.date);
+      const [y, m, d] = curr.date.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
       const dayOfWeek = date.getDay(); // 0 (Sun) to 6 (Sat)
       const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      
+      // Recalculate overtime for weekends to ensure consistency with new rules
+      const effectiveOvertime = isWeekend ? curr.totalWorkHours : curr.overtimeHours;
 
       return {
         work: acc.work + curr.totalWorkHours,
-        extra: acc.extra + curr.overtimeHours,
+        extra: acc.extra + effectiveOvertime,
         days: acc.days + 1,
         weekdayExtra: acc.weekdayExtra + (!isWeekend ? curr.overtimeHours : 0),
         weekendWork: acc.weekendWork + (isWeekend ? curr.totalWorkHours : 0)
@@ -173,8 +177,10 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                     </tr>
                   ) : (
                     filteredData.monthlyEntries.map(entry => {
-                      const date = new Date(entry.date);
+                      const [y, m, d] = entry.date.split('-').map(Number);
+                      const date = new Date(y, m - 1, d);
                       const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+                      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
                       return (
                         <tr key={entry.id} className={`hover:bg-slate-50 transition-colors ${isWeekend ? 'bg-amber-50/30' : ''}`}>
                           <td className="px-6 py-4 font-medium text-slate-700">
@@ -190,8 +196,8 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                             {entry.totalWorkHours.toFixed(1)} h
                           </td>
                           <td className="px-6 py-4">
-                            {entry.overtimeHours > 0 ? (
-                              <span className="text-rose-600 font-bold">+{entry.overtimeHours.toFixed(1)} h</span>
+                            {effectiveOvertime > 0 ? (
+                              <span className="text-rose-600 font-bold">+{effectiveOvertime.toFixed(1)} h</span>
                             ) : (
                               <span className="text-slate-300">-</span>
                             )}

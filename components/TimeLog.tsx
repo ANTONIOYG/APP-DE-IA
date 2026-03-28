@@ -31,14 +31,21 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     }
   }, [location, navigate]);
 
-  const calculateHours = (cin: string, cout: string) => {
+  const calculateHours = (cin: string, cout: string, date: string) => {
     const [h1, m1] = cin.split(':').map(Number);
     const [h2, m2] = cout.split(':').map(Number);
     const totalMinutes = (h2 * 60 + m2) - (h1 * 60 + m1);
     const hoursPresence = totalMinutes / 60;
     const workHours = Math.max(0, hoursPresence - 1);
-    const overtime = Math.max(0, workHours - 8);
-    return { workHours, overtime };
+    
+    const [y, m, d] = date.split('-').map(Number);
+    const day = new Date(y, m - 1, d).getDay();
+    const isWeekend = day === 0 || day === 6;
+    
+    const overtime = isWeekend ? workHours : Math.max(0, workHours - 8);
+    const weekendHours = isWeekend ? workHours : 0;
+    
+    return { workHours, overtime, weekendHours };
   };
 
   const handleSave = (e: React.FormEvent) => {
@@ -49,7 +56,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       return;
     }
 
-    const { workHours, overtime } = calculateHours(selectedEntry.clockIn, selectedEntry.clockOut);
+    const { workHours, overtime, weekendHours } = calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date);
 
     const entry: TimeEntry = {
       id: selectedEntry.id || Date.now().toString(),
@@ -59,6 +66,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       clockOut: selectedEntry.clockOut,
       totalWorkHours: workHours,
       overtimeHours: overtime,
+      weekendHours: weekendHours,
       notes: selectedEntry.notes
     };
 
@@ -181,16 +189,16 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
               <input type="text" placeholder="Ej: Trabajo remoto" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500" value={selectedEntry.notes || ''} onChange={e => setSelectedEntry({...selectedEntry, notes: e.target.value})} />
             </div>
             
-            {selectedEntry.clockIn && selectedEntry.clockOut && (
+            {selectedEntry.clockIn && selectedEntry.clockOut && selectedEntry.date && (
               <div className="lg:col-span-3 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100 flex items-center justify-around animate-in zoom-in duration-300">
                 <div className="text-center">
                   <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter">Horas Jornada</p>
-                  <p className="text-xl font-black text-indigo-700">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut).workHours.toFixed(1)}h</p>
+                  <p className="text-xl font-black text-indigo-700">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date).workHours.toFixed(1)}h</p>
                 </div>
                 <div className="h-8 w-px bg-indigo-100"></div>
                 <div className="text-center">
                   <p className="text-[10px] font-bold text-rose-400 uppercase tracking-tighter">Horas Extras</p>
-                  <p className="text-xl font-black text-rose-600">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut).overtime.toFixed(1)}h</p>
+                  <p className="text-xl font-black text-rose-600">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date).overtime.toFixed(1)}h</p>
                 </div>
               </div>
             )}
