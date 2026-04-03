@@ -1,7 +1,6 @@
 
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import * as XLSX from 'xlsx';
 import { Employee, TimeEntry } from '../types';
 import { db } from '../DB/db';
@@ -28,23 +27,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     }, 0);
     const avgOvertime = entries.length > 0 ? totalOvertime / entries.length : 0;
     
-    const last7Days = Array.from(new Set(entries.map(e => e.date))).sort().slice(-7);
-    const chartData = last7Days.map((date: string) => {
-      const dayEntries = entries.filter(e => e.date === date);
-      const [y, m, d] = date.split('-').map(Number);
-      const dateObj = new Date(y, m - 1, d);
-      const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
-      
-      return {
-        name: date.split('-').slice(1).join('/'),
-        work: dayEntries.reduce((acc, curr) => acc + curr.totalWorkHours, 0),
-        extra: dayEntries.reduce((acc, curr) => {
-          return acc + (isWeekend ? curr.totalWorkHours : curr.overtimeHours);
-        }, 0),
-      };
-    });
-
-    return { totalHours, totalOvertime, totalOvertimeEuro, avgOvertime, chartData };
+    return { totalHours, totalOvertime, totalOvertimeEuro, avgOvertime };
   }, [entries]);
 
   const monthlyStats = useMemo(() => {
@@ -400,31 +383,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
-            <h4 className="font-bold text-slate-800 mb-6 flex items-center gap-2">
-              <i className="fas fa-chart-bar text-indigo-500"></i>
-              Actividad Reciente (Últimos 7 días con registros)
-            </h4>
-            <div className="h-72">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={stats.chartData}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
-                  <YAxis axisLine={false} tickLine={false} tick={{fill: '#94a3b8', fontSize: 12}} />
-                  <Tooltip 
-                    cursor={{fill: '#f8fafc'}} 
-                    contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
-                  />
-                  <Bar dataKey="work" name="Horas Jornada" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={32} />
-                  <Bar dataKey="extra" name="Horas Extras" fill="#f43f5e" radius={[4, 4, 0, 0]} barSize={32} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-        </div>
-
-        <div className="lg:col-span-1 space-y-6">
+        <div className="lg:col-span-3 space-y-6">
           {/* Fichaje Rápido */}
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 h-fit">
             <div className="flex items-center gap-3 mb-6">
