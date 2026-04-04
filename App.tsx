@@ -1,20 +1,21 @@
 
 import React, { useState, useEffect } from 'react';
-import { HashRouter, Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
+import { HashRouter, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
 import { db } from './DB/db';
-import { Employee, TimeEntry } from './types';
+import { Employee, TimeEntry, User } from './types';
 import Dashboard from './components/Dashboard';
 import EmployeeList from './components/EmployeeList';
 import TimeLog from './components/TimeLog';
 import EmployeeMonthlyReport from './components/EmployeeMonthlyReport';
+import Login from './components/Login';
 
-const Sidebar = () => {
+const Sidebar = ({ user, onLogout }: { user: User; onLogout: () => void }) => {
   const location = useLocation();
   const isActive = (path: string) => location.pathname === path;
 
   const navItems = [
     { path: '/', icon: 'fa-chart-line', label: 'Dashboard' },
-    { path: '/employees', icon: 'fa-users', label: 'Empleados' },
+    ...(user.role === 'admin' ? [{ path: '/employees', icon: 'fa-users', label: 'Empleados' }] : []),
     { path: '/logs', icon: 'fa-clock', label: 'Control Horario' },
     { path: '/reports', icon: 'fa-file-invoice', label: 'Informes' },
   ];
@@ -43,17 +44,25 @@ const Sidebar = () => {
           </Link>
         ))}
       </nav>
-      <div className="absolute bottom-6 left-6 right-6">
-        <div className="bg-indigo-600 rounded-xl p-4 text-white shadow-lg shadow-indigo-200">
-          <p className="text-xs font-medium opacity-80 mb-1">Standard Shift</p>
-          <p className="text-sm font-bold">8h Trabajo + 1h Comida</p>
+      <div className="absolute bottom-6 left-6 right-6 space-y-4">
+        <div className="bg-slate-50 rounded-xl p-4 border border-slate-100">
+          <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Usuario</p>
+          <p className="text-sm font-bold text-slate-700 truncate">{user.name}</p>
+          <p className="text-[10px] font-bold text-indigo-600 uppercase tracking-widest mt-1">{user.role === 'admin' ? 'Administrador' : 'Empleado'}</p>
         </div>
+        <button 
+          onClick={onLogout}
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-rose-50 text-rose-600 rounded-xl hover:bg-rose-100 transition-colors text-sm font-bold"
+        >
+          <i className="fas fa-sign-out-alt"></i>
+          <span>Cerrar Sesión</span>
+        </button>
       </div>
     </aside>
   );
 };
 
-const MobileNav = () => {
+const MobileNav = ({ user, onLogout }: { user: User; onLogout: () => void }) => {
   const location = useLocation();
   const isActive = (path: string) => location.pathname === path;
 
@@ -63,10 +72,12 @@ const MobileNav = () => {
         <i className="fas fa-chart-line text-lg"></i>
         <span className="text-[10px] mt-1 font-medium">Dashboard</span>
       </Link>
-      <Link to="/employees" className={`flex flex-col items-center ${isActive('/employees') ? 'text-indigo-600' : 'text-slate-400'}`}>
-        <i className="fas fa-users text-lg"></i>
-        <span className="text-[10px] mt-1 font-medium">Empleados</span>
-      </Link>
+      {user.role === 'admin' && (
+        <Link to="/employees" className={`flex flex-col items-center ${isActive('/employees') ? 'text-indigo-600' : 'text-slate-400'}`}>
+          <i className="fas fa-users text-lg"></i>
+          <span className="text-[10px] mt-1 font-medium">Empleados</span>
+        </Link>
+      )}
       <div className="w-12"></div> {/* Espacio para el FAB */}
       <Link to="/logs" className={`flex flex-col items-center ${isActive('/logs') ? 'text-indigo-600' : 'text-slate-400'}`}>
         <i className="fas fa-clock text-lg"></i>
@@ -106,6 +117,7 @@ const FloatingActionButton = () => {
 function App() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [entries, setEntries] = useState<TimeEntry[]>([]);
+  const [user, setUser] = useState<User | null>(null);
 
   useEffect(() => {
     db.seedData();
@@ -116,6 +128,12 @@ function App() {
       db.deleteEmployee(carlos.id);
     }
     refreshData();
+
+    // Check for saved user
+    const savedUser = localStorage.getItem('worklog_user');
+    if (savedUser) {
+      setUser(JSON.parse(savedUser));
+    }
   }, []);
 
   const refreshData = () => {
@@ -123,6 +141,16 @@ function App() {
     const ents = db.getEntries();
     setEmployees(emps);
     setEntries(ents);
+  };
+
+  const handleLogin = (newUser: User) => {
+    setUser(newUser);
+    localStorage.setItem('worklog_user', JSON.stringify(newUser));
+  };
+
+  const handleLogout = () => {
+    setUser(null);
+    localStorage.removeItem('worklog_user');
   };
 
   useEffect(() => {
@@ -136,20 +164,31 @@ function App() {
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
 
+  if (!user) {
+    return <Login employees={employees} onLogin={handleLogin} />;
+  }
+
+  // Filter data based on user role
+  const filteredEmployees = user.role === 'admin' ? employees : employees.filter(e => e.id === user.employeeId);
+  const filteredEntries = user.role === 'admin' ? entries : entries.filter(e => e.employeeId === user.employeeId);
+
   return (
     <HashRouter>
       <div className="min-h-screen bg-slate-50 flex">
-        <Sidebar />
+        <Sidebar user={user} onLogout={handleLogout} />
         <main className="flex-1 md:ml-64 p-4 md:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full">
           <Routes>
-            <Route path="/" element={<Dashboard employees={employees} entries={entries} onUpdate={refreshData} />} />
-            <Route path="/employees" element={<EmployeeList employees={employees} onUpdate={refreshData} />} />
-            <Route path="/logs" element={<TimeLog employees={employees} entries={entries} onUpdate={refreshData} />} />
-            <Route path="/reports" element={<EmployeeMonthlyReport employees={employees} entries={entries} />} />
+            <Route path="/" element={<Dashboard employees={filteredEmployees} entries={filteredEntries} user={user} onUpdate={refreshData} />} />
+            {user.role === 'admin' && (
+              <Route path="/employees" element={<EmployeeList employees={employees} onUpdate={refreshData} />} />
+            )}
+            <Route path="/logs" element={<TimeLog employees={filteredEmployees} entries={filteredEntries} user={user} onUpdate={refreshData} />} />
+            <Route path="/reports" element={<EmployeeMonthlyReport employees={filteredEmployees} entries={filteredEntries} />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
         <FloatingActionButton />
-        <MobileNav />
+        <MobileNav user={user} onLogout={handleLogout} />
       </div>
     </HashRouter>
   );

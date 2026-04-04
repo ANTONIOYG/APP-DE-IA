@@ -2,15 +2,16 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../DB/db';
-import { Employee, TimeEntry } from '../types';
+import { Employee, TimeEntry, User } from '../types';
 
 interface Props {
   employees: Employee[];
   entries: TimeEntry[];
+  user: User;
   onUpdate: () => void;
 }
 
-const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
+const TimeLog: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const [showForm, setShowForm] = useState(false);
@@ -21,6 +22,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
     date: new Date().toISOString().split('T')[0],
     clockIn: '08:00',
     clockOut: '17:00',
+    employeeId: user.role === 'employee' ? user.employeeId : '',
   });
 
   useEffect(() => {
@@ -84,6 +86,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
       date: new Date().toISOString().split('T')[0],
       clockIn: '08:00',
       clockOut: '17:00',
+      employeeId: user.role === 'employee' ? user.employeeId : '',
     });
   };
 
@@ -165,7 +168,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, onUpdate }) => {
           <form onSubmit={handleSave} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="space-y-1">
               <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Empleado</label>
-              <select required className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50" value={selectedEntry.employeeId || ''} onChange={e => setSelectedEntry({...selectedEntry, employeeId: e.target.value})} disabled={isEditing}>
+              <select required className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50" value={selectedEntry.employeeId || ''} onChange={e => setSelectedEntry({...selectedEntry, employeeId: e.target.value})} disabled={isEditing || user.role === 'employee'}>
                 <option value="">Selecciona...</option>
                 {employees.map(emp => <option key={emp.id} value={emp.id}>{emp.name}</option>)}
               </select>

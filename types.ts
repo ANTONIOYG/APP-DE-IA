@@ -24,3 +24,13 @@ export interface WorkSummary {
   totalOvertime: number;
   entryCount: number;
 }
+
+export type UserRole = 'admin' | 'employee';
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  employeeId?: string;
+}

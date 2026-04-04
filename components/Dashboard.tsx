@@ -2,16 +2,17 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
-import { Employee, TimeEntry } from '../types';
+import { Employee, TimeEntry, User } from '../types';
 import { db } from '../DB/db';
 
 interface Props {
   employees: Employee[];
   entries: TimeEntry[];
+  user: User;
   onUpdate?: () => void;
 }
 
-const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
+const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
   const stats = useMemo(() => {
     const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
     let totalOvertimeEuro = 0;
@@ -320,27 +321,31 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
             <i className="fas fa-file-excel"></i>
             <span>Excel Mensual</span>
           </button>
-          <label className="flex items-center gap-2 bg-slate-600 hover:bg-slate-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold cursor-pointer">
-            <i className="fas fa-file-import"></i>
-            <span>Importar JSON</span>
-            <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-          </label>
-          <button 
-            onClick={handleExportJSON}
-            className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
-            title="Exportar datos a JSON para backup"
-          >
-            <i className="fas fa-file-download"></i>
-            <span>Exportar JSON</span>
-          </button>
-          <button 
-            onClick={handleExportSQL}
-            className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
-            title="Exportar base de datos a script MySQL"
-          >
-            <i className="fas fa-database text-amber-400"></i>
-            <span>Exportar SQL</span>
-          </button>
+          {user.role === 'admin' && (
+            <>
+              <label className="flex items-center gap-2 bg-slate-600 hover:bg-slate-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold cursor-pointer">
+                <i className="fas fa-file-import"></i>
+                <span>Importar JSON</span>
+                <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
+              </label>
+              <button 
+                onClick={handleExportJSON}
+                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
+                title="Exportar datos a JSON para backup"
+              >
+                <i className="fas fa-file-download"></i>
+                <span>Exportar JSON</span>
+              </button>
+              <button 
+                onClick={handleExportSQL}
+                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
+                title="Exportar base de datos a script MySQL"
+              >
+                <i className="fas fa-database text-amber-400"></i>
+                <span>Exportar SQL</span>
+              </button>
+            </>
+          )}
           <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200">
             <i className="fas fa-calendar-alt text-indigo-500"></i>
             <span className="text-sm font-medium">{new Date().toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
@@ -378,98 +383,6 @@ const Dashboard: React.FC<Props> = ({ employees, entries, onUpdate }) => {
           <div className="flex items-end justify-between">
             <h3 className="text-3xl font-bold text-slate-800">{stats.avgOvertime.toFixed(1)}</h3>
             <div className="bg-amber-100 text-amber-700 p-2 rounded-lg"><i className="fas fa-calculator"></i></div>
-          </div>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-3 space-y-6">
-          {/* Fichaje Rápido */}
-          <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 h-fit">
-            <div className="flex items-center gap-3 mb-6">
-              <div className="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-xl flex items-center justify-center">
-                <i className="fas fa-bolt"></i>
-              </div>
-              <div>
-                <h3 className="font-bold text-slate-800">Fichaje Rápido</h3>
-                <p className="text-xs text-slate-500">Registra una jornada al instante</p>
-              </div>
-            </div>
-            
-            <form onSubmit={(e) => {
-              e.preventDefault();
-              const formData = new FormData(e.currentTarget);
-              const employeeId = formData.get('employeeId') as string;
-              const date = formData.get('date') as string;
-              const clockIn = formData.get('clockIn') as string;
-              const clockOut = formData.get('clockOut') as string;
-
-              if (!employeeId || !date || !clockIn || !clockOut) {
-                alert("Por favor rellena todos los campos");
-                return;
-              }
-
-              const [h1, m1] = clockIn.split(':').map(Number);
-              const [h2, m2] = clockOut.split(':').map(Number);
-              const totalMinutes = (h2 * 60 + m2) - (h1 * 60 + m1);
-              const hoursPresence = totalMinutes / 60;
-              const workHours = Math.max(0, hoursPresence - 1);
-              
-              const [y, m, d] = date.split('-').map(Number);
-              const day = new Date(y, m - 1, d).getDay();
-              const isWeekend = day === 0 || day === 6;
-              
-              const overtime = isWeekend ? workHours : Math.max(0, workHours - 8);
-              const weekendHours = isWeekend ? workHours : 0;
-
-              const entry: TimeEntry = {
-                id: Date.now().toString(),
-                employeeId,
-                date,
-                clockIn,
-                clockOut,
-                totalWorkHours: workHours,
-                overtimeHours: overtime,
-                weekendHours: weekendHours,
-                notes: ''
-              };
-
-              db.saveEntry(entry);
-              alert("¡Jornada registrada correctamente!");
-              if (onUpdate) {
-                onUpdate();
-              } else {
-                window.location.reload();
-              }
-              e.currentTarget.reset();
-            }} className="space-y-4">
-              <div>
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Empleado</label>
-                <select name="employeeId" className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all">
-                  <option value="">Seleccionar...</option>
-                  {employees.map(emp => (
-                    <option key={emp.id} value={emp.id}>{emp.name}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Fecha</label>
-                <input type="date" name="date" defaultValue={new Date().toISOString().split('T')[0]} className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Entrada</label>
-                  <input type="time" name="clockIn" defaultValue="08:00" className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1.5">Salida</label>
-                  <input type="time" name="clockOut" defaultValue="17:00" className="w-full bg-slate-50 border border-slate-100 rounded-xl px-4 py-2.5 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all" />
-                </div>
-              </div>
-              <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 rounded-xl shadow-lg shadow-indigo-100 transition-all active:scale-95 text-sm">
-                REGISTRAR AHORA
-              </button>
-            </form>
           </div>
         </div>
       </div>
