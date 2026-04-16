@@ -13,10 +13,19 @@ interface Props {
 }
 
 const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
+  const today = new Date();
+  const currentMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+  const [selectedMonth, setSelectedMonth] = useState(currentMonthStr);
+
+  const filteredEntries = useMemo(() => {
+    if (!selectedMonth) return entries;
+    return entries.filter(entry => entry.date.startsWith(selectedMonth));
+  }, [entries, selectedMonth]);
+
   const stats = useMemo(() => {
-    const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
+    const totalHours = filteredEntries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
     let totalOvertimeEuro = 0;
-    const totalOvertime = entries.reduce((acc, curr) => {
+    const totalOvertime = filteredEntries.reduce((acc, curr) => {
       const [y, m, d] = curr.date.split('-').map(Number);
       const date = new Date(y, m - 1, d);
       const isWeekend = date.getDay() === 0 || date.getDay() === 6;
@@ -26,15 +35,15 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       
       return acc + effectiveOvertime;
     }, 0);
-    const avgOvertime = entries.length > 0 ? totalOvertime / entries.length : 0;
+    const avgOvertime = filteredEntries.length > 0 ? totalOvertime / filteredEntries.length : 0;
     
     return { totalHours, totalOvertime, totalOvertimeEuro, avgOvertime };
-  }, [entries]);
+  }, [filteredEntries]);
 
   const monthlyStats = useMemo(() => {
     const grouped: Record<string, Record<string, { work: number; extra: number; extraEuro: number }>> = {};
     
-    entries.forEach(entry => {
+    filteredEntries.forEach(entry => {
       const [yearStr, monthStr, dayStr] = entry.date.split('-');
       const year = parseInt(yearStr);
       const month = parseInt(monthStr);
@@ -64,7 +73,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       const months = ['ENERO', 'FEBRERO', 'MARZO', 'ABRIL', 'MAYO', 'JUNIO', 'JULIO', 'AGOSTO', 'SEPTIEMBRE', 'OCTUBRE', 'NOVIEMBRE', 'DICIEMBRE'];
       return months.indexOf(monthB) - months.indexOf(monthA);
     }) as [string, Record<string, { work: number; extra: number; extraEuro: number }>][];
-  }, [entries, employees]);
+  }, [filteredEntries, employees]);
 
   const handleExportSQL = () => {
     const sqlContent = db.generateMySQLDump();
@@ -113,18 +122,15 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
 
   const [isSendingEmail, setIsSendingEmail] = useState(false);
 
-  const sendMonthlyEmail = async (showSuccessAlert = false) => {
-    const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+  const sendMonthlyEmail = async (showSuccessAlert = false, targetMonthStr = selectedMonth) => {
+    const [year, month] = targetMonthStr.split('-').map(Number);
+    const firstDay = new Date(year, month - 1, 1);
     firstDay.setHours(0, 0, 0, 0);
     
-    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const lastDay = new Date(year, month, 0);
     lastDay.setHours(23, 59, 59, 999);
 
-    const monthlyEntries = entries.filter(entry => {
-      const entryDate = new Date(entry.date);
-      return entryDate >= firstDay && entryDate <= lastDay;
-    });
+    const monthlyEntries = entries.filter(entry => entry.date.startsWith(targetMonthStr));
 
     if (monthlyEntries.length === 0) {
       if (showSuccessAlert) alert('No hay registros para este mes.');
@@ -138,8 +144,10 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       const entryDateObj = new Date(y, m - 1, d);
       const diaNombre = diasSemana[entryDateObj.getDay()];
       const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
-      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
-      const euro = effectiveOvertime * (isWeekend ? 17 : 15);
+      const isHoliday = entry.notes?.toLowerCase().includes('festivo');
+      const isSpecialDay = isWeekend || isHoliday;
+      const effectiveOvertime = isSpecialDay ? entry.totalWorkHours : entry.overtimeHours;
+      const euro = effectiveOvertime * (isSpecialDay ? 17 : 15);
       
       return {
         'Empleado': emp?.name || 'Desconocido',
@@ -161,8 +169,8 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
     // Generate base64 string
     const excelBase64 = XLSX.write(workbook, { bookType: 'xlsx', type: 'base64' });
     
-    const monthName = today.toLocaleString('es-ES', { month: 'long' });
-    const year = today.getFullYear();
+    const dateObj = new Date(year, month - 1, 1);
+    const monthName = dateObj.toLocaleString('es-ES', { month: 'long' });
     
     setIsSendingEmail(true);
     try {
@@ -182,7 +190,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
 
       const result = await response.json();
       if (result.success) {
-        localStorage.setItem('lastMonthlyEmailSentMonth', `${year}-${today.getMonth()}`);
+        localStorage.setItem('lastMonthlyEmailSentMonth', targetMonthStr);
         if (showSuccessAlert) alert('¡El reporte mensual ha sido enviado correctamente a antonioyg@gmail.com!');
         return true;
       } else {
@@ -203,26 +211,24 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
     const lastDayOfMonth = new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate();
     
     if (today.getDate() === lastDayOfMonth) {
-      const monthKey = `${today.getFullYear()}-${today.getMonth()}`;
+      const currentMonthStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
       const lastSent = localStorage.getItem('lastMonthlyEmailSentMonth');
-      if (lastSent !== monthKey && entries.length > 0) {
-        sendMonthlyEmail(false);
+      if (lastSent !== currentMonthStr && entries.length > 0) {
+        sendMonthlyEmail(false, currentMonthStr);
       }
     }
   }, [entries]);
 
   const handleExportMonthlyExcel = () => {
-    const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    if (!selectedMonth) return;
+    const [year, month] = selectedMonth.split('-').map(Number);
+    const firstDay = new Date(year, month - 1, 1);
     firstDay.setHours(0, 0, 0, 0);
     
-    const lastDay = new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const lastDay = new Date(year, month, 0);
     lastDay.setHours(23, 59, 59, 999);
 
-    const monthlyEntries = entries.filter(entry => {
-      const entryDate = new Date(entry.date);
-      return entryDate >= firstDay && entryDate <= lastDay;
-    });
+    const monthlyEntries = entries.filter(entry => entry.date.startsWith(selectedMonth));
 
     if (monthlyEntries.length === 0) {
       alert('No hay registros para este mes.');
@@ -237,8 +243,10 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       const entryDateObj = new Date(y, m - 1, d);
       const diaNombre = diasSemana[entryDateObj.getDay()];
       const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
-      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
-      const euro = effectiveOvertime * (isWeekend ? 17 : 15);
+      const isHoliday = entry.notes?.toLowerCase().includes('festivo');
+      const isSpecialDay = isWeekend || isHoliday;
+      const effectiveOvertime = isSpecialDay ? entry.totalWorkHours : entry.overtimeHours;
+      const euro = effectiveOvertime * (isSpecialDay ? 17 : 15);
       
       return {
         'Empleado': emp?.name || 'Desconocido',
@@ -257,8 +265,9 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, worksheet, "Reporte Mensual");
     
-    const monthName = today.toLocaleString('es-ES', { month: 'long' });
-    XLSX.writeFile(workbook, `reporte_mensual_${monthName}_${today.getFullYear()}.xlsx`);
+    const dateObj = new Date(year, month - 1, 1);
+    const monthName = dateObj.toLocaleString('es-ES', { month: 'long' });
+    XLSX.writeFile(workbook, `reporte_mensual_${monthName}_${year}.xlsx`);
   };
 
   const isLastDayOfMonth = () => {
@@ -346,9 +355,14 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
               </button>
             </>
           )}
-          <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200">
-            <i className="fas fa-calendar-alt text-indigo-500"></i>
-            <span className="text-sm font-medium">{new Date().toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
+          <div className="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl shadow-sm border border-slate-200 focus-within:border-indigo-500 focus-within:ring-1 focus-within:ring-indigo-500 transition-all">
+            <i className="fas fa-calendar-alt text-indigo-500 ml-1"></i>
+            <input 
+              type="month" 
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="bg-transparent border-none outline-none text-sm font-bold text-slate-700 cursor-pointer"
+            />
           </div>
         </div>
       </header>

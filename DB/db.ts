@@ -167,7 +167,7 @@ export const db = {
             
     ];
 
-    const calculateHours = (cin: string, cout: string, date: string) => {
+    const calculateHours = (cin: string, cout: string, date: string, notes: string = '') => {
       const [h1, m1] = cin.split(':').map(Number);
       const [h2, m2] = cout.split(':').map(Number);
       const totalMinutes = (h2 * 60 + m2) - (h1 * 60 + m1);
@@ -177,9 +177,11 @@ export const db = {
       const [y, m, d] = date.split('-').map(Number);
       const day = new Date(y, m - 1, d).getDay();
       const isWeekend = day === 0 || day === 6;
+      const isHoliday = notes.toLowerCase().includes('festivo');
+      const isSpecialDay = isWeekend || isHoliday;
       
-      const overtime = isWeekend ? workHours : Math.max(0, workHours - 8);
-      const weekendHours = isWeekend ? workHours : 0;
+      const overtime = isSpecialDay ? workHours : Math.max(0, workHours - 8);
+      const weekendHours = isSpecialDay ? workHours : 0;
       
       return { workHours, overtime, weekendHours };
     };
@@ -198,7 +200,8 @@ export const db = {
         let cout = '17:00';
         if (emp.id === '1' && i % 3 === 0) cout = '20:30';
         if (emp.id === '3') { cin = '08:30'; cout = '18:15'; }
-        const { workHours, overtime, weekendHours } = calculateHours(cin, cout, dateStr);
+        const notes = i % 4 === 0 ? 'Reunión de equipo' : '';
+        const { workHours, overtime, weekendHours } = calculateHours(cin, cout, dateStr, notes);
         mockEntries.push({
           id: `entry-${emp.id}-${dateStr}`,
           employeeId: emp.id,
@@ -208,7 +211,7 @@ export const db = {
           totalWorkHours: workHours,
           overtimeHours: overtime,
           weekendHours: weekendHours,
-          notes: i % 4 === 0 ? 'Reunión de equipo' : ''
+          notes: notes
         });
       });
     }
