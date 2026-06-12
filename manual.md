@@ -32,8 +32,10 @@ La aplicación cuenta con dos niveles de acceso basados en las credenciales intr
 - Alta, baja y edición de datos de empleados (Nombre, Cargo, Email, Fecha de alta).
 
 ### ⏱️ Control Horario (Jornada)
-- **Registro de Jornada:** Formulario para introducir fecha, hora de entrada y hora de salida.
-- **Cálculo Automático:** El sistema descuenta automáticamente 1 hora de comida y calcula las horas extras (más de 8h diarias o cualquier hora en fin de semana).
+- **Registro de Jornada:** Formulario para introducir fecha, hora de entrada y hora de salida, así como notas y comentarios.
+- **Cálculo Automático:** El sistema descuenta automáticamente 1 hora de descanso y calcula las horas extras:
+  - **Lunes a Viernes:** Horas trabajadas por encima de 8h (a 15€/hora).
+  - **Fines de semana y Festivos:** Todas las horas trabajadas cuentan como horas extras (a 17€/hora). *Nota: Para que el sistema reconozca un día como festivo, la palabra "festivo" debe estar incluida en las notas del registro.*
 - **Historial:** Listado de todas las jornadas registradas con opción de edición y borrado.
 
 ### 📋 Informes
