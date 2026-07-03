@@ -43,14 +43,12 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
       const date = new Date(y, m - 1, d);
       const dayOfWeek = date.getDay(); // 0 (Sun) to 6 (Sat)
       const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-      const isHoliday = curr.notes?.toLowerCase().includes('festivo');
-      const isSpecialDay = isWeekend || isHoliday;
       
       // Recalculate overtime for weekends to ensure consistency with new rules
-      const effectiveOvertime = isSpecialDay ? curr.totalWorkHours : curr.overtimeHours;
+      const effectiveOvertime = isWeekend ? curr.totalWorkHours : curr.overtimeHours;
       
-      const weekdayExtra = !isSpecialDay ? curr.overtimeHours : 0;
-      const weekendWork = isSpecialDay ? curr.totalWorkHours : 0;
+      const weekdayExtra = !isWeekend ? curr.overtimeHours : 0;
+      const weekendWork = isWeekend ? curr.totalWorkHours : 0;
       
       const weekdayEuro = weekdayExtra * 15;
       const weekendEuro = weekendWork * 17;
@@ -197,16 +195,13 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                       const [y, m, d] = entry.date.split('-').map(Number);
                       const date = new Date(y, m - 1, d);
                       const isWeekend = date.getDay() === 0 || date.getDay() === 6;
-                      const isHoliday = entry.notes?.toLowerCase().includes('festivo');
-                      const isSpecialDay = isWeekend || isHoliday;
-                      const effectiveOvertime = isSpecialDay ? entry.totalWorkHours : entry.overtimeHours;
+                      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
                       return (
-                        <tr key={entry.id} className={`hover:bg-slate-50 transition-colors ${isSpecialDay ? 'bg-amber-50/30' : ''}`}>
+                        <tr key={entry.id} className={`hover:bg-slate-50 transition-colors ${isWeekend ? 'bg-amber-50/30' : ''}`}>
                           <td className="px-6 py-4 font-medium text-slate-700">
                             <div className="flex flex-col">
                               <span>{date.toLocaleDateString('es-ES', { day: 'numeric', weekday: 'short' })}</span>
                               {isWeekend && <span className="text-[10px] font-bold text-amber-600 uppercase">Fin de semana</span>}
-                              {isHoliday && !isWeekend && <span className="text-[10px] font-bold text-amber-600 uppercase">Festivo</span>}
                             </div>
                           </td>
                           <td className="px-6 py-4">
@@ -224,7 +219,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                           </td>
                           <td className="px-6 py-4 font-bold text-slate-700">
                             {effectiveOvertime > 0 ? (
-                              <span>{(effectiveOvertime * (isSpecialDay ? 17 : 15)).toFixed(2)} €</span>
+                              <span>{(effectiveOvertime * (isWeekend ? 17 : 15)).toFixed(2)} €</span>
                             ) : (
                               <span className="text-slate-300">-</span>
                             )}
