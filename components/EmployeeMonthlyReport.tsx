@@ -1,6 +1,8 @@
 
 import React, { useState, useMemo } from 'react';
-import { Employee, TimeEntry } from '../types';
+import { Employee, TimeEntry, isWeekendOrHoliday } from '../types';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 interface Props {
   employees: Employee[];
@@ -39,10 +41,7 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
     }).sort((a, b) => a.date.localeCompare(b.date));
 
     const totals = monthlyEntries.reduce((acc, curr) => {
-      const [y, m, d] = curr.date.split('-').map(Number);
-      const date = new Date(y, m - 1, d);
-      const dayOfWeek = date.getDay(); // 0 (Sun) to 6 (Sat)
-      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+      const isWeekend = isWeekendOrHoliday(curr.date, curr.notes);
       
       // Recalculate overtime for weekends to ensure consistency with new rules
       const effectiveOvertime = isWeekend ? curr.totalWorkHours : curr.overtimeHours;
@@ -69,6 +68,64 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
   }, [selectedEmployeeId, selectedMonth, selectedYear, entries]);
 
   const selectedEmployee = employees.find(e => e.id === selectedEmployeeId);
+
+  const handleExportPDF = () => {
+    if (!selectedEmployee) return;
+
+    const doc = new jsPDF();
+    const monthName = months[selectedMonth];
+    
+    // Title
+    doc.setFontSize(20);
+    doc.text('Informe Mensual de Control Horario', 14, 22);
+    
+    // Employee Info
+    doc.setFontSize(12);
+    doc.text(`Empleado: ${selectedEmployee.name}`, 14, 32);
+    doc.text(`Periodo: ${monthName} ${selectedYear}`, 14, 40);
+
+    // Summary Box
+    doc.setFontSize(10);
+    doc.text(`Total Jornada: ${filteredData.totals.work.toFixed(1)} h`, 14, 50);
+    doc.text(`Total Extras: ${filteredData.totals.extra.toFixed(1)} h`, 14, 56);
+    doc.text(`Pago Total Extras: ${filteredData.totals.totalExtraEuro.toFixed(2)} €`, 14, 62);
+    
+    // Table
+    const tableColumn = ["Fecha", "Entrada/Salida", "H. Jornada", "H. Extras", "Importe", "Notas"];
+    const tableRows: any[] = [];
+
+    filteredData.monthlyEntries.forEach(entry => {
+      const [y, m, d] = entry.date.split('-').map(Number);
+      const date = new Date(y, m - 1, d);
+      const isWeekend = isWeekendOrHoliday(entry.date, entry.notes);
+      const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
+      const isRealWeekend = date.getDay() === 0 || date.getDay() === 6;
+      const dateStr = date.toLocaleDateString('es-ES', { day: 'numeric', weekday: 'short' }) + (isWeekend ? (isRealWeekend ? ' (Fin de semana)' : ' (Festivo)') : '');
+      const timeStr = `${entry.clockIn} - ${entry.clockOut}`;
+      const importeStr = effectiveOvertime > 0 ? `${(effectiveOvertime * (isWeekend ? 17 : 15)).toFixed(2)} €` : '-';
+      
+      const rowData = [
+        dateStr,
+        timeStr,
+        `${entry.totalWorkHours.toFixed(1)} h`,
+        effectiveOvertime > 0 ? `+${effectiveOvertime.toFixed(1)} h` : '-',
+        importeStr,
+        entry.notes || '-'
+      ];
+      tableRows.push(rowData);
+    });
+
+    autoTable(doc, {
+      startY: 70,
+      head: [tableColumn],
+      body: tableRows,
+      theme: 'striped',
+      styles: { fontSize: 8, cellPadding: 2 },
+      headStyles: { fillColor: [79, 70, 229] },
+    });
+
+    doc.save(`informe_${selectedEmployee.name.replace(/\s+/g, '_')}_${monthName}_${selectedYear}.pdf`);
+  };
 
   return (
     <div className="space-y-6">
@@ -118,13 +175,24 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
             ))}
           </select>
         </div>
-        <button 
-          onClick={() => window.print()}
-          className="p-2.5 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-colors"
-          title="Imprimir Informe"
-        >
-          <i className="fas fa-print"></i>
-        </button>
+        <div className="flex gap-2">
+          <button 
+            onClick={() => window.print()}
+            className="p-2.5 bg-slate-100 text-slate-600 rounded-xl hover:bg-slate-200 transition-colors flex items-center justify-center w-10"
+            title="Imprimir Informe"
+          >
+            <i className="fas fa-print"></i>
+          </button>
+          <button 
+            onClick={handleExportPDF}
+            className="p-2.5 bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2 px-4 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
+            title="Exportar a PDF"
+            disabled={!selectedEmployee}
+          >
+            <i className="fas fa-file-pdf"></i>
+            Exportar PDF
+          </button>
+        </div>
       </div>
 
       {selectedEmployeeId ? (
@@ -194,14 +262,16 @@ const EmployeeMonthlyReport: React.FC<Props> = ({ employees, entries }) => {
                     filteredData.monthlyEntries.map(entry => {
                       const [y, m, d] = entry.date.split('-').map(Number);
                       const date = new Date(y, m - 1, d);
-                      const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+                      const isWeekend = isWeekendOrHoliday(entry.date, entry.notes);
                       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
+                      const isRealWeekend = date.getDay() === 0 || date.getDay() === 6;
+                      const label = isRealWeekend ? 'Fin de semana' : 'Festivo';
                       return (
                         <tr key={entry.id} className={`hover:bg-slate-50 transition-colors ${isWeekend ? 'bg-amber-50/30' : ''}`}>
                           <td className="px-6 py-4 font-medium text-slate-700">
                             <div className="flex flex-col">
                               <span>{date.toLocaleDateString('es-ES', { day: 'numeric', weekday: 'short' })}</span>
-                              {isWeekend && <span className="text-[10px] font-bold text-amber-600 uppercase">Fin de semana</span>}
+                              {isWeekend && <span className="text-[10px] font-bold text-amber-600 uppercase">{label}</span>}
                             </div>
                           </td>
                           <td className="px-6 py-4">

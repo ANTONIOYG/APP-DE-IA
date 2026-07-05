@@ -2,7 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import * as XLSX from 'xlsx';
-import { Employee, TimeEntry, User } from '../types';
+import { Employee, TimeEntry, User, isWeekendOrHoliday } from '../types';
 import { db } from '../DB/db';
 
 interface Props {
@@ -17,9 +17,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
     const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
     let totalOvertimeEuro = 0;
     const totalOvertime = entries.reduce((acc, curr) => {
-      const [y, m, d] = curr.date.split('-').map(Number);
-      const date = new Date(y, m - 1, d);
-      const isWeekend = date.getDay() === 0 || date.getDay() === 6;
+      const isWeekend = isWeekendOrHoliday(curr.date, curr.notes);
       const effectiveOvertime = isWeekend ? curr.totalWorkHours : curr.overtimeHours;
       
       totalOvertimeEuro += effectiveOvertime * (isWeekend ? 17 : 15);
@@ -48,7 +46,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       if (!grouped[monthKey]) grouped[monthKey] = {};
       if (!grouped[monthKey][empName]) grouped[monthKey][empName] = { work: 0, extra: 0, extraEuro: 0 };
       
-      const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
+      const isWeekend = isWeekendOrHoliday(entry.date, entry.notes);
       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
       
       grouped[monthKey][empName].work += entry.totalWorkHours;
@@ -137,7 +135,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       const [y, m, d] = entry.date.split('-').map(Number);
       const entryDateObj = new Date(y, m - 1, d);
       const diaNombre = diasSemana[entryDateObj.getDay()];
-      const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
+      const isWeekend = isWeekendOrHoliday(entry.date, entry.notes);
       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
       const euro = effectiveOvertime * (isWeekend ? 17 : 15);
       
@@ -236,7 +234,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       const [y, m, d] = entry.date.split('-').map(Number);
       const entryDateObj = new Date(y, m - 1, d);
       const diaNombre = diasSemana[entryDateObj.getDay()];
-      const isWeekend = entryDateObj.getDay() === 0 || entryDateObj.getDay() === 6;
+      const isWeekend = isWeekendOrHoliday(entry.date, entry.notes);
       const effectiveOvertime = isWeekend ? entry.totalWorkHours : entry.overtimeHours;
       const euro = effectiveOvertime * (isWeekend ? 17 : 15);
       

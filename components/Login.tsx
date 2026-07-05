@@ -66,7 +66,7 @@ const Login: React.FC<LoginProps> = ({ employees, onLogin }) => {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-100 rounded-xl pl-11 pr-4 py-3 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                placeholder="Tu nombre o 'admin'"
+                placeholder="Tu nombre"
                 required
               />
             </div>
@@ -83,7 +83,7 @@ const Login: React.FC<LoginProps> = ({ employees, onLogin }) => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-100 rounded-xl pl-11 pr-4 py-3 text-sm font-bold text-slate-700 focus:ring-2 focus:ring-indigo-500 outline-none transition-all"
-                placeholder="Tu email o 'admin'"
+                placeholder="Tu email"
                 required
               />
             </div>

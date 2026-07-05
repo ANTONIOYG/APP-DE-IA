@@ -2,7 +2,7 @@
 import React, { useState, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { db } from '../DB/db';
-import { Employee, TimeEntry, User } from '../types';
+import { Employee, TimeEntry, User, isWeekendOrHoliday } from '../types';
 
 interface Props {
   employees: Employee[];
@@ -33,16 +33,14 @@ const TimeLog: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
     }
   }, [location, navigate]);
 
-  const calculateHours = (cin: string, cout: string, date: string) => {
+  const calculateHours = (cin: string, cout: string, date: string, notes?: string) => {
     const [h1, m1] = cin.split(':').map(Number);
     const [h2, m2] = cout.split(':').map(Number);
     const totalMinutes = (h2 * 60 + m2) - (h1 * 60 + m1);
     const hoursPresence = totalMinutes / 60;
-    const workHours = Math.max(0, hoursPresence - 1);
+    const workHours = hoursPresence < 8 ? Math.max(0, hoursPresence) : Math.max(0, hoursPresence - 1);
     
-    const [y, m, d] = date.split('-').map(Number);
-    const day = new Date(y, m - 1, d).getDay();
-    const isWeekend = day === 0 || day === 6;
+    const isWeekend = isWeekendOrHoliday(date, notes);
     
     const overtime = isWeekend ? workHours : Math.max(0, workHours - 8);
     const weekendHours = isWeekend ? workHours : 0;
@@ -58,7 +56,7 @@ const TimeLog: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       return;
     }
 
-    const { workHours, overtime, weekendHours } = calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date);
+    const { workHours, overtime, weekendHours } = calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date, selectedEntry.notes);
 
     const entry: TimeEntry = {
       id: selectedEntry.id || Date.now().toString(),
@@ -196,12 +194,12 @@ const TimeLog: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
               <div className="lg:col-span-3 bg-indigo-50/50 p-4 rounded-xl border border-indigo-100 flex items-center justify-around animate-in zoom-in duration-300">
                 <div className="text-center">
                   <p className="text-[10px] font-bold text-indigo-400 uppercase tracking-tighter">Horas Jornada</p>
-                  <p className="text-xl font-black text-indigo-700">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date).workHours.toFixed(1)}h</p>
+                  <p className="text-xl font-black text-indigo-700">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date, selectedEntry.notes).workHours.toFixed(1)}h</p>
                 </div>
                 <div className="h-8 w-px bg-indigo-100"></div>
                 <div className="text-center">
                   <p className="text-[10px] font-bold text-rose-400 uppercase tracking-tighter">Horas Extras</p>
-                  <p className="text-xl font-black text-rose-600">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date).overtime.toFixed(1)}h</p>
+                  <p className="text-xl font-black text-rose-600">{calculateHours(selectedEntry.clockIn, selectedEntry.clockOut, selectedEntry.date, selectedEntry.notes).overtime.toFixed(1)}h</p>
                 </div>
               </div>
             )}
