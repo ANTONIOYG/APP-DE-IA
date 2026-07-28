@@ -10,9 +10,10 @@ interface Props {
   entries: TimeEntry[];
   user: User;
   onUpdate?: () => void;
+  accessToken?: string | null;
 }
 
-const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
+const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate, accessToken }) => {
   const stats = useMemo(() => {
     const totalHours = entries.reduce((acc, curr) => acc + curr.totalWorkHours, 0);
     let totalOvertimeEuro = 0;
@@ -164,9 +165,16 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
     
     setIsSendingEmail(true);
     try {
-      const response = await fetch('/api/send-email', {
+      const isGmail = !!accessToken;
+      const endpoint = isGmail ? '/api/send-gmail' : '/api/send-email';
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (isGmail) {
+        headers['Authorization'] = `Bearer ${accessToken}`;
+      }
+
+      const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           to: 'antonioyg@gmail.com',
           subject: `Reporte Mensual WorkLog Pro - ${monthName} ${year}`,
@@ -181,10 +189,16 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
       const result = await response.json();
       if (result.success) {
         localStorage.setItem('lastMonthlyEmailSentMonth', `${year}-${today.getMonth()}`);
-        if (showSuccessAlert) alert('¡El reporte mensual ha sido enviado correctamente a antonioyg@gmail.com!');
+        if (showSuccessAlert) alert(`¡El reporte mensual ha sido enviado correctamente usando ${isGmail ? 'Gmail' : 'SMTP'} a antonioyg@gmail.com!`);
         return true;
       } else {
-        if (showSuccessAlert) alert(`No se pudo enviar el email: ${result.error}\n\nPor favor, configura las variables de entorno SMTP_HOST, SMTP_USER y SMTP_PASS.`);
+        if (showSuccessAlert) {
+          if (isGmail) {
+            alert(`No se pudo enviar el email con Gmail: ${result.error}`);
+          } else {
+            alert(`No se pudo enviar el email: ${result.error}\n\nPor favor, configura las variables de entorno SMTP_HOST, SMTP_USER y SMTP_PASS.`);
+          }
+        }
         return false;
       }
     } catch (error) {
@@ -267,7 +281,7 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
 
   return (
     <div className="space-y-6">
-      {isLastDayOfMonth() && (
+      {isLastDayOfMonth() && user.role === 'admin' && (
         <div className="bg-indigo-50 border border-indigo-200 rounded-2xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
           <div className="flex items-center gap-3 text-indigo-800">
             <div className="bg-indigo-100 p-2 rounded-full text-indigo-600">
@@ -279,21 +293,13 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
             </div>
           </div>
           <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto">
-            <button 
-              onClick={() => sendMonthlyEmail(true)}
-              disabled={isSendingEmail}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold disabled:opacity-50"
+            <Link 
+              to="/export"
+              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
             >
-              <i className={`fas ${isSendingEmail ? 'fa-spinner fa-spin' : 'fa-envelope'}`}></i>
-              <span>Enviar por Email</span>
-            </button>
-            <button 
-              onClick={handleExportMonthlyExcel}
-              className="w-full sm:w-auto flex items-center justify-center gap-2 bg-white hover:bg-slate-50 text-indigo-700 border border-indigo-200 px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
-            >
-              <i className="fas fa-file-excel"></i>
-              <span>Descargar Excel</span>
-            </button>
+              <i className="fas fa-file-export"></i>
+              <span>Opciones de Exportación</span>
+            </Link>
           </div>
         </div>
       )}
@@ -311,40 +317,17 @@ const Dashboard: React.FC<Props> = ({ employees, entries, user, onUpdate }) => {
             <i className="fas fa-stopwatch"></i>
             <span>NUEVA JORNADA</span>
           </Link>
-          <button 
-            onClick={handleExportMonthlyExcel}
-            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
-            title="Descargar Excel Mensual"
-          >
-            <i className="fas fa-file-excel"></i>
-            <span>Excel Mensual</span>
-          </button>
           {user.role === 'admin' && (
-            <>
-              <label className="flex items-center gap-2 bg-slate-600 hover:bg-slate-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold cursor-pointer">
-                <i className="fas fa-file-import"></i>
-                <span>Importar JSON</span>
-                <input type="file" accept=".json" onChange={handleImportJSON} className="hidden" />
-              </label>
-              <button 
-                onClick={handleExportJSON}
-                className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
-                title="Exportar datos a JSON para backup"
-              >
-                <i className="fas fa-file-download"></i>
-                <span>Exportar JSON</span>
-              </button>
-              <button 
-                onClick={handleExportSQL}
-                className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-semibold"
-                title="Exportar base de datos a script MySQL"
-              >
-                <i className="fas fa-database text-amber-400"></i>
-                <span>Exportar SQL</span>
-              </button>
-            </>
+            <Link 
+              to="/export"
+              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-5 py-2.5 rounded-xl shadow-sm transition-all active:scale-95 text-sm font-bold"
+              title="Ir a la pantalla de exportación"
+            >
+              <i className="fas fa-file-export"></i>
+              <span>EXPORTAR DATOS</span>
+            </Link>
           )}
-          <div className="flex items-center gap-2 bg-white px-4 py-2 rounded-xl shadow-sm border border-slate-200">
+          <div className="flex items-center gap-2 bg-white px-4 py-2.5 rounded-xl shadow-sm border border-slate-200">
             <i className="fas fa-calendar-alt text-indigo-500"></i>
             <span className="text-sm font-medium">{new Date().toLocaleDateString('es-ES', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</span>
           </div>

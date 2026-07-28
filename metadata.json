@@ -1,5 +1,6 @@
 {
   "name": "CONTROL HORARIO",
-  "description": "A high-performance employee time tracking and overtime management system with AI-powered productivity insights.",
-  "requestFramePermissions": []
+  "description": "A high-performance employee time tracking and overtime management system with AI-powered productivity insights and Gmail integration.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

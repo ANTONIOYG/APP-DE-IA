@@ -18,7 +18,7 @@
       "totalWorkHours": 14,
       "overtimeHours": 6,
       "weekendHours": 0,
-      "notes": "barcelona"
+      "notes": "viaje y trabajo barcelona"
     },
     {
       "id": "entry-1-2026-07-02",
@@ -72,7 +72,18 @@
       "clockOut": "12:00",
       "totalWorkHours": 4,
       "overtimeHours": 4,
-      "weekendHours": 4
+      "weekendHours": 4,
+      "notes": "viaje"
+    },
+    {
+      "id": "1783234019817",
+      "employeeId": "1",
+      "date": "2026-07-05",
+      "clockIn": "12:45",
+      "clockOut": "17:00",
+      "totalWorkHours": 4.25,
+      "overtimeHours": 4.25,
+      "weekendHours": 4.25
     }
   ]
 }

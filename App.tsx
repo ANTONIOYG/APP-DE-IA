@@ -1,13 +1,14 @@
-
 import React, { useState, useEffect } from 'react';
 import { HashRouter, Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
-import { db } from './DB/db';
+import { db, syncFromServer } from './DB/db';
 import { Employee, TimeEntry, User } from './types';
 import Dashboard from './components/Dashboard';
 import EmployeeList from './components/EmployeeList';
 import TimeLog from './components/TimeLog';
 import EmployeeMonthlyReport from './components/EmployeeMonthlyReport';
+import ExportOptions from './components/ExportOptions';
 import Login from './components/Login';
+import { initAuth, logout } from './firebase';
 
 const Sidebar = ({ user, onLogout }: { user: User; onLogout: () => void }) => {
   const location = useLocation();
@@ -15,7 +16,10 @@ const Sidebar = ({ user, onLogout }: { user: User; onLogout: () => void }) => {
 
   const navItems = [
     { path: '/', icon: 'fa-chart-line', label: 'Dashboard' },
-    ...(user.role === 'admin' ? [{ path: '/employees', icon: 'fa-users', label: 'Empleados' }] : []),
+    ...(user.role === 'admin' ? [
+      { path: '/employees', icon: 'fa-users', label: 'Empleados' },
+      { path: '/export', icon: 'fa-file-export', label: 'Exportar' }
+    ] : []),
     { path: '/logs', icon: 'fa-clock', label: 'Control Horario' },
     { path: '/reports', icon: 'fa-file-invoice', label: 'Informes' },
   ];
@@ -87,6 +91,12 @@ const MobileNav = ({ user, onLogout }: { user: User; onLogout: () => void }) => 
         <i className="fas fa-file-invoice text-lg"></i>
         <span className="text-[10px] mt-1 font-medium">Informes</span>
       </Link>
+      {user.role === 'admin' && (
+        <Link to="/export" className={`flex flex-col items-center ${isActive('/export') ? 'text-indigo-600' : 'text-slate-400'}`}>
+          <i className="fas fa-file-export text-lg"></i>
+          <span className="text-[10px] mt-1 font-medium">Exportar</span>
+        </Link>
+      )}
     </nav>
   );
 };
@@ -118,22 +128,56 @@ function App() {
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [entries, setEntries] = useState<TimeEntry[]>([]);
   const [user, setUser] = useState<User | null>(null);
+  const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
 
   useEffect(() => {
-    db.seedData();
-    // Limpieza de Carlos Ruiz si existiera en localStorage de sesiones previas
-    const currentEmployees = db.getEmployees();
-    const carlos = currentEmployees.find(e => e.name.toLowerCase().includes('carlos ruiz'));
-    if (carlos) {
-      db.deleteEmployee(carlos.id);
-    }
-    refreshData();
+    const initializeData = async () => {
+      db.seedData();
+      await syncFromServer();
+      // Limpieza de Carlos Ruiz si existiera en localStorage de sesiones previas
+      const currentEmployees = db.getEmployees();
+      const carlos = currentEmployees.find(e => e.name.toLowerCase().includes('carlos ruiz'));
+      if (carlos) {
+        db.deleteEmployee(carlos.id);
+      }
+      refreshData();
+    };
 
-    // Check for saved user
-    const savedUser = localStorage.getItem('worklog_user');
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
-    }
+    initializeData();
+
+    // Listen to Firebase Auth state for automatic Google sign-in restoration
+    const unsubscribe = initAuth(
+      (firebaseUser, token, idToken) => {
+        const emailLower = firebaseUser.email?.toLowerCase();
+        const isAdmin = emailLower === 'antonioyg@gmail.com' || emailLower === 'admin@example.com';
+        const loggedInUser: User = {
+          id: firebaseUser.uid,
+          name: firebaseUser.displayName || firebaseUser.email || 'Usuario Google',
+          email: firebaseUser.email || '',
+          role: isAdmin ? 'admin' : 'employee',
+          employeeId: isAdmin ? undefined : firebaseUser.uid,
+        };
+        setUser(loggedInUser);
+        setGoogleAccessToken(token);
+        localStorage.setItem('worklog_user', JSON.stringify(loggedInUser));
+      },
+      () => {
+        // If not logged in with Google, see if we have a legacy user
+        const savedUser = localStorage.getItem('worklog_user');
+        if (savedUser) {
+          const parsedUser = JSON.parse(savedUser);
+          if (parsedUser.id.startsWith('entry-') || parsedUser.id === 'admin') {
+            setUser(parsedUser);
+          } else {
+            // Google user needs active session
+            setUser(null);
+            setGoogleAccessToken(null);
+          }
+        }
+      }
+    );
+
+    return () => unsubscribe();
   }, []);
 
   const refreshData = () => {
@@ -143,14 +187,19 @@ function App() {
     setEntries(ents);
   };
 
-  const handleLogin = (newUser: User) => {
+  const handleLogin = (newUser: User, token?: string) => {
     setUser(newUser);
+    if (token) {
+      setGoogleAccessToken(token);
+    }
     localStorage.setItem('worklog_user', JSON.stringify(newUser));
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     setUser(null);
+    setGoogleAccessToken(null);
     localStorage.removeItem('worklog_user');
+    await logout();
   };
 
   useEffect(() => {
@@ -178,12 +227,15 @@ function App() {
         <Sidebar user={user} onLogout={handleLogout} />
         <main className="flex-1 md:ml-64 p-4 md:p-8 pb-24 md:pb-8 max-w-7xl mx-auto w-full">
           <Routes>
-            <Route path="/" element={<Dashboard employees={filteredEmployees} entries={filteredEntries} user={user} onUpdate={refreshData} />} />
-            {user.role === 'admin' && (
-              <Route path="/employees" element={<EmployeeList employees={employees} onUpdate={refreshData} />} />
-            )}
+            <Route path="/" element={<Dashboard employees={filteredEmployees} entries={filteredEntries} user={user} onUpdate={refreshData} accessToken={googleAccessToken} />} />
             <Route path="/logs" element={<TimeLog employees={filteredEmployees} entries={filteredEntries} user={user} onUpdate={refreshData} />} />
             <Route path="/reports" element={<EmployeeMonthlyReport employees={filteredEmployees} entries={filteredEntries} />} />
+            {user.role === 'admin' && (
+              <>
+                <Route path="/employees" element={<EmployeeList employees={employees} onUpdate={refreshData} />} />
+                <Route path="/export" element={<ExportOptions employees={filteredEmployees} entries={filteredEntries} user={user} accessToken={googleAccessToken} onUpdate={refreshData} />} />
+              </>
+            )}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </main>
